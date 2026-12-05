@@ -172,7 +172,7 @@ sub clean_text {
 }
 
 # A small timer goes inside a big one. It must be a countdown, countup or altar call, not the big timer itself,
-# and must not have a small timer of its own (only one level). Returns (id or undef, error message or undef).
+# and it can have a small timer of its own, as long as the chain never loops back. Returns (id or undef, error or undef).
 sub check_inset {
     my ($val, $self) = @_;
     return (undef, undef) if !defined $val || (!ref $val && $val eq '');
@@ -180,8 +180,39 @@ sub check_inset {
     my $target = find_timer(int $val) or return (undef, 'Small timer not found');
     return (undef, 'A timer cannot be its own small timer') if defined $self && $target->{id} == $self;
     return (undef, 'Blank and text slides cannot be a small timer') if $target->{type} eq 'blank' || $target->{type} eq 'text';
-    return (undef, 'That timer has its own small timer, so it cannot be one') if defined $target->{inset_id};
+    for my $o (@timers) {
+        next if defined $self && $o->{id} == $self;
+        return (undef, 'That timer is already the small timer of another timer')
+            if defined $o->{inset_id} && $o->{inset_id} == $target->{id};
+    }
+    # Walk down from the chosen timer: reaching this timer again would make a loop
+    my $cur = $target;
+    for (1 .. 50) {
+        last unless defined $cur;
+        return (undef, 'A small timer cannot contain the timer that holds it') if defined $self && $cur->{id} == $self;
+        $cur = defined $cur->{inset_id} ? find_timer($cur->{inset_id}) : undef;
+    }
     return (int $val, undef);
+}
+
+# The live state holds a chain: the shown timer's small timer, its small timer, and so on
+sub norm_node {
+    my ($n, $depth) = @_;
+    $depth ||= 0;
+    return undef unless ref($n) eq 'HASH' && ref($n->{timer}) eq 'HASH' && $depth < 8;
+    my $el = $n->{elapsed};
+    my $e = (defined $el && !ref $el && $el =~ /^\s*-?[\d.]+(?:[eE][+-]?\d+)?\s*$/) ? 0 + $el : 0;
+    return { timer => $n->{timer}, elapsed => $e, isRunning => ($n->{isRunning} ? 1 : 0),
+             inset => norm_node($n->{inset}, $depth + 1) };
+}
+
+sub out_node {
+    my ($n, $now) = @_;
+    return undef unless $n;
+    return { timer => $n->{timer},
+             elapsed => 0 + ($n->{elapsed} + ($n->{isRunning} ? $now - $live{stamp} : 0)),
+             isRunning => ($n->{isRunning} ? JSON::PP::true : JSON::PP::false),
+             inset => out_node($n->{inset}, $now) };
 }
 
 sub parse_body {
@@ -248,15 +279,9 @@ sub route {
         }
         if ($path eq '/api/live') {
             my $elapsed = $live{elapsed} + ($live{isRunning} ? Time::HiRes::time() - $live{stamp} : 0);
-            my $inset = undef;
-            if (my $ins = $live{inset}) {
-                my $ie = $ins->{elapsed} + ($ins->{isRunning} ? Time::HiRes::time() - $live{stamp} : 0);
-                $inset = { timer => $ins->{timer}, elapsed => 0 + $ie,
-                           isRunning => ($ins->{isRunning} ? JSON::PP::true : JSON::PP::false) };
-            }
             return json_reply(200, { timer => $live{timer}, elapsed => 0 + $elapsed,
                                      isRunning => ($live{isRunning} ? JSON::PP::true : JSON::PP::false),
-                                     inset => $inset });
+                                     inset => out_node($live{inset}, Time::HiRes::time()) });
         }
         return serve_static($path, $local);
     }
@@ -271,17 +296,9 @@ sub route {
             $t = undef unless ref($t) eq 'HASH' && %$t;
             my $el = $body->{elapsed};
             $el = (defined $el && !ref $el && $el =~ /^\s*-?[\d.]+(?:[eE][+-]?\d+)?\s*$/) ? 0 + $el : 0;
-            # The small timer inside the shown timer, if any, shares the same time stamp
-            my $ins = $body->{inset};
-            $ins = undef unless ref($ins) eq 'HASH' && ref($ins->{timer}) eq 'HASH';
-            my $ie = 0;
-            if ($ins && defined $ins->{elapsed} && !ref $ins->{elapsed} && $ins->{elapsed} =~ /^\s*-?[\d.]+(?:[eE][+-]?\d+)?\s*$/) {
-                $ie = 0 + $ins->{elapsed};
-            }
+            # The small timers inside the shown timer share the same time stamp
             %live = (timer => $t, elapsed => $el, isRunning => ($body->{isRunning} ? 1 : 0),
-                     stamp => Time::HiRes::time(),
-                     inset => ($ins ? { timer => $ins->{timer}, elapsed => $ie,
-                                        isRunning => ($ins->{isRunning} ? 1 : 0) } : undef));
+                     stamp => Time::HiRes::time(), inset => norm_node($body->{inset}));
             return json_reply(200, { success => JSON::PP::true });
         }
         return err(404, 'Not found') unless $path eq '/api/timers';

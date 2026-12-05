@@ -53,9 +53,11 @@
   .scene.size-large .scene-clock { font-size: 20cqh; }
 
   /* Small timer inside the big one. Sized from the screen (cqh/cqw of .scene), placed at the big timer's chosen spot */
-  .inset { position: absolute; white-space: nowrap; font-family: 'Big Noodle Tilting', monospace; transition: opacity 0.25s ease; }
-  .inset.is-fading { opacity: 0; }
-  .inset[hidden] { display: none; }
+  /* The small timers cover the screen; each one is placed inside its host (the big timer or the small timer above it) */
+  #inset { position: absolute; inset: 0; pointer-events: none; transition: opacity 0.25s ease; }
+  #inset.is-fading { opacity: 0; }
+  #inset[hidden] { display: none; }
+  .inset { position: absolute; white-space: nowrap; font-family: 'Big Noodle Tilting', monospace; }
   .inset-name { line-height: 0.85; font-family: Helvetica, Arial, sans-serif; font-weight: 700; color: #fff; margin-bottom: 1cqh; }
   .inset-value { line-height: 0.85; font-variant-numeric: tabular-nums; }
   .inset-clock { line-height: 0.85; color: #8a8a8a; margin-top: 1cqh; font-variant-numeric: tabular-nums; }
@@ -74,7 +76,7 @@
 
 <div class="scene size-large" id="scene">
   <div class="scene-inner" id="scene-inner"></div>
-  <div class="inset" id="inset" hidden></div>
+  <div id="inset" hidden></div>
 </div>
 
 <script src="js/store.js"></script>
@@ -186,28 +188,53 @@ function paint(t) {
   fitText(inner.querySelector('.scene-value'), inner, value);
 }
 
-// The small timer inside the shown timer; hidden when the shown timer has none
-function paintInset(shown) {
-  const el = document.getElementById('inset');
-  const ins = (shown && live && live.inset && live.inset.timer && shown.type !== 'blank' && shown.type !== 'text') ? live.inset : null;
-  if (!ins) { el.hidden = true; el.dataset.key = ''; return; }
-  const t = ins.timer;
-  const key = [t.id, t.name, t.show_title, t.colour, t.show_current_time, shown.inset_position, shown.inset_size].join('|');
-  if (el.dataset.key !== key) {
-    el.dataset.key = key;
-    el.className = 'inset size-' + (shown.inset_size || 'small');
-    el.setAttribute('style', insetPlace(shown.inset_position || 'bottom-right'));
-    el.innerHTML = `
+// The small timers inside the shown timer: live.inset is the first one, and each carries the next one in .inset.
+// Each small timer is placed inside its host, so a small timer's own small timer sits inside it.
+function insetNodes() {
+  const nodes = [];
+  for (let n = live && live.inset; n && n.timer && nodes.length < 8; n = n.inset) nodes.push(n);
+  return nodes;
+}
+
+// Markup for the chain, built from the innermost level outwards
+function insetTreeHTML(nodes, shown) {
+  let html = '';
+  for (let k = nodes.length - 1; k >= 0; k--) {
+    const t = nodes[k].timer;
+    const host = k === 0 ? shown : nodes[k - 1].timer;
+    html = `<div class="inset size-${host.inset_size || 'small'}" style="${insetPlace(host.inset_position || 'bottom-right')}">
       ${t.show_title ? `<div class="inset-name">${escapeHtml(t.name)}</div>` : ''}
       <div class="inset-value" style="color:${COLOUR_MAP[t.colour] || '#eaeaea'}"></div>
-      ${t.show_current_time ? `<div class="inset-clock">${nowHHMM()}</div>` : ''}`;
+      ${t.show_current_time ? `<div class="inset-clock">${nowHHMM()}</div>` : ''}
+      ${html}
+    </div>`;
+  }
+  return html;
+}
+
+// The small timers are hidden when the shown timer is blank or text, or has none
+function paintInset(shown) {
+  const el = document.getElementById('inset');
+  const nodes = (shown && shown.type !== 'blank' && shown.type !== 'text') ? insetNodes() : [];
+  if (!nodes.length) { el.hidden = true; el.dataset.key = ''; return; }
+  const key = nodes.map(n => [n.timer.id, n.timer.name, n.timer.show_title, n.timer.colour, n.timer.show_current_time,
+                              n.timer.inset_position, n.timer.inset_size].join(':')).join('>') + '|' + shown.inset_position + '|' + shown.inset_size;
+  if (el.dataset.key !== key) {
+    el.dataset.key = key;
+    el.innerHTML = insetTreeHTML(nodes, shown);
   }
   el.hidden = false;
   el.classList.toggle('is-fading', fadeTimer !== null);
-  const elapsed = ins.elapsed + (ins.isRunning ? (performance.now() - fetchedAt) / 1000 : 0);
-  el.querySelector('.inset-value').textContent = valueFor(t, elapsed);
-  const clock = el.querySelector('.inset-clock');
-  if (clock) clock.textContent = nowHHMM();
+  // Every level's value and clock, in the same order as the nodes (outer first)
+  const boxes = el.querySelectorAll('.inset');
+  nodes.forEach((n, k) => {
+    const box = boxes[k];
+    if (!box) return;
+    const elapsed = n.elapsed + (n.isRunning ? (performance.now() - fetchedAt) / 1000 : 0);
+    box.querySelector(':scope > .inset-value').textContent = valueFor(n.timer, elapsed);
+    const clock = box.querySelector(':scope > .inset-clock');
+    if (clock) clock.textContent = nowHHMM();
+  });
 }
 
 // When the shown timer changes, the text fades out, switches, then fades back in

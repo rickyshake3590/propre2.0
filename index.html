@@ -414,6 +414,21 @@
   .inset.size-medium .inset-value { font-size: 20cqh; }
   .inset.size-medium .inset-name { font-size: 6cqh; }
   .inset.size-medium .inset-clock { font-size: 9cqh; }
+  /* Big timer and its small timer share one box: the big timer on top, the small timer below a dashed divider */
+  .control-group { background: var(--card-bg); border: 2px solid var(--card-border); border-radius: 8px; overflow: hidden; transition: border-color 0.15s; }
+  .control-group.selected { border-color: var(--select-orange); box-shadow: 0 0 0 3px rgba(255,140,0,0.22); }
+  .control-group.running, .control-group.running.selected { border-color: var(--run-green); }
+  .control-group.running.selected { box-shadow: 0 0 0 3px rgba(74,222,128,0.22); }
+  .control-group.warn { border-color: var(--run-yellow); }
+  .control-group.crit { border-color: var(--run-red); }
+  .control-group > .control-row { background: transparent; border: none; border-radius: 0; }
+  .control-group > .control-row.selected { background: rgba(255,140,0,0.08); box-shadow: none; }
+  .control-row.sub-row { display: block; background: #151515; border: none; border-radius: 0; border-top: 1px dashed #4a4a4a; padding: 10px 12px 12px 12px; }
+  .control-row.sub-row.selected { box-shadow: none; background: #1d1a14; }
+  .sub-label { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: #8a8a8a; margin-bottom: 6px; }
+  .sub-body { display: flex; gap: 10px; align-items: flex-start; }
+  .sub-row .row-info { flex: 1; min-width: 0; cursor: default; }
+  .sub-row .row-time { font-size: 20px; }
 </style>
 </head>
 <body>
@@ -699,7 +714,7 @@ function updateTimer(id, payload) { return Store.updateTimer(id, payload); }
 function deleteTimer(id) { return Store.deleteTimer(id); }
 
 // ---------- Timer scene (shared by form preview, preview grid and live box) ----------
-function sceneHTML({ name, value, colour, size, position, showTime, extraClass = '', attrs = '', nameColour = '#fff' }) {
+function sceneHTML({ name, value, colour, size, position, showTime, extraClass = '', attrs = '', nameColour = '#fff', insetHtml = '' }) {
   const alignV = position.startsWith('top') ? 'flex-start' : (position.startsWith('bottom') ? 'flex-end' : 'center');
   const alignH = position.endsWith('left') ? 'flex-start' : (position.endsWith('right') ? 'flex-end' : 'center');
   const textAlign = alignH === 'flex-start' ? 'left' : (alignH === 'flex-end' ? 'right' : 'center');
@@ -710,6 +725,7 @@ function sceneHTML({ name, value, colour, size, position, showTime, extraClass =
         <div class="scene-value" style="color:${COLOUR_MAP[colour] || '#eaeaea'}">${value}</div>
         ${showTime ? `<div class="scene-clock">${nowHHMM()}</div>` : ''}
       </div>
+      ${insetHtml}
     </div>`;
 }
 
@@ -1074,25 +1090,31 @@ function insetOf(t) {
 
 // The small timer runs, pauses and stops with its big timer. A fresh start begins it from its full length.
 // A resume continues it only if it was paused with the big timer. A small timer that ended on its own stays ended.
-function startLinked(big, fresh) {
+// Each level of the chain follows the one above it: a small timer's own small timer starts, pauses and stops with it too
+function startLinked(big, fresh, depth = 0) {
   const ins = insetOf(big);
-  if (!ins) return;
+  if (!ins || depth > 8) return;
   const ri = runtime[ins.id];
-  if (ri.isRunning) return;
-  if (fresh) { ri.elapsedBase = 0; ri.startedClock = nowHHMM(); }
-  else if (!ri.isPaused) return;
-  ri.isRunning = true;
-  ri.isPaused = false;
-  ri.startedAt = performance.now();
+  if (!ri.isRunning) {
+    if (!fresh && !ri.isPaused) return; // ended on its own: stays ended until the big timer starts again
+    if (fresh) { ri.elapsedBase = 0; ri.startedClock = nowHHMM(); }
+    ri.isRunning = true;
+    ri.isPaused = false;
+    ri.startedAt = performance.now();
+  }
+  startLinked(ins, fresh, depth + 1);
 }
 
-function pauseLinked(big) {
+function pauseLinked(big, depth = 0) {
   const ins = insetOf(big);
-  if (!ins || !runtime[ins.id].isRunning) return;
+  if (!ins || depth > 8) return;
   const ri = runtime[ins.id];
-  ri.elapsedBase = getElapsed(ins.id);
-  ri.isRunning = false;
-  ri.isPaused = true;
+  if (ri.isRunning) {
+    ri.elapsedBase = getElapsed(ins.id);
+    ri.isRunning = false;
+    ri.isPaused = true;
+  }
+  pauseLinked(ins, depth + 1);
 }
 
 function resetRun(id) {
@@ -1104,9 +1126,11 @@ function resetRun(id) {
   ri.startedClock = null;
 }
 
-function stopLinked(big) {
+function stopLinked(big, depth = 0) {
   const ins = insetOf(big);
-  if (ins) resetRun(ins.id);
+  if (!ins || depth > 8) return;
+  resetRun(ins.id);
+  stopLinked(ins, depth + 1);
 }
 
 // Where the small timer sits: 'bottom-right', 'middle-center', ... (the same nine spots as the big timer)
@@ -1121,12 +1145,106 @@ function insetPlace(pos) {
   return css.join(';');
 }
 
-function insetHTML(ins, big) {
-  return `<div class="inset size-${big.inset_size || 'small'}" style="${insetPlace(big.inset_position || 'bottom-right')}">
-    ${ins.show_title ? `<div class="inset-name">${escapeHtml(ins.name)}</div>` : ''}
-    <div class="inset-value" style="color:${COLOUR_MAP[ins.colour] || '#eaeaea'}">${formatTime(getDisplayValue(ins))}</div>
-    ${ins.show_current_time ? `<div class="inset-clock">${nowHHMM()}</div>` : ''}
-  </div>`;
+// The chain of small timers under a timer: its small timer, that one's small timer, and so on (at most 8 deep)
+function insetChain(t) {
+  const chain = [];
+  for (let cur = t; chain.length < 8; ) {
+    const ins = insetOf(cur);
+    if (!ins || chain.includes(ins)) break;
+    chain.push(ins);
+    cur = ins;
+  }
+  return chain;
+}
+
+// Markup for a chain, built from the innermost level outwards. Each level sits inside the one above it,
+// placed by the timer that holds it (the big timer for the first level).
+function insetTreeHTML(chain, big) {
+  let html = '';
+  for (let k = chain.length - 1; k >= 0; k--) {
+    const ins = chain[k];
+    const host = k === 0 ? big : chain[k - 1];
+    html = `<div class="inset size-${host.inset_size || 'small'}" style="${insetPlace(host.inset_position || 'bottom-right')}">
+      ${ins.show_title ? `<div class="inset-name">${escapeHtml(ins.name)}</div>` : ''}
+      <div class="inset-value" style="color:${COLOUR_MAP[ins.colour] || '#eaeaea'}">${formatTime(getDisplayValue(ins))}</div>
+      ${ins.show_current_time ? `<div class="inset-clock">${nowHHMM()}</div>` : ''}
+      ${html}
+    </div>`;
+  }
+  return html;
+}
+
+// Updates the values and clocks of a chain already on screen (in the same order: outer first)
+function updateChainValues(root, chain) {
+  const boxes = root.querySelectorAll('.inset');
+  chain.forEach((ins, k) => {
+    const box = boxes[k];
+    if (!box) return;
+    const v = box.querySelector(':scope > .inset-value');
+    if (v) v.textContent = formatTime(getDisplayValue(ins));
+    const c = box.querySelector(':scope > .inset-clock');
+    if (c) c.textContent = nowHHMM();
+  });
+}
+
+// The chain as the output page receives it: each level with its elapsed time and its own next level
+function liveChain(t, depth = 0) {
+  const ins = insetOf(t);
+  if (!ins || depth > 7) return null;
+  return { timer: ins, elapsed: getElapsed(ins.id), isRunning: !!runtime[ins.id].isRunning, inset: liveChain(ins, depth + 1) };
+}
+
+// A small timer is shown under its big timer instead of in the list on its own.
+// hostOf finds the big timer that shows a timer as its small timer (blank and text slides show none).
+function hostOf(t) {
+  return timers.find(x => !isStatic(x) && x.inset_id === t.id) || null;
+}
+function topTimers() {
+  return timers.filter(t => !hostOf(t));
+}
+
+// Rebuilds the timer order from the top-level order; each small timer stays right after its big timer
+function reorderTop(visible) {
+  const order = [];
+  const seen = new Set();
+  const add = t => { if (t && !seen.has(t.id)) { seen.add(t.id); order.push(t); } };
+  visible.forEach(v => { add(v); insetChain(v).forEach(add); });
+  timers.forEach(add); // anything not reached (should not happen) keeps its place at the end
+  timers = order;
+}
+
+const SIZE_LABELS = { 'extra-small': 'Extra Small', small: 'Small', medium: 'Medium' };
+
+// The small timer's row, shown below its big timer in the same box. It has its own play, pause and restart.
+// The small timer rows under a big timer, one under another for each level of the chain
+function subRowsHTML(host, depth = 1) {
+  const ins = insetOf(host);
+  return ins ? subRowHTML(ins, host, depth) : '';
+}
+
+function subRowHTML(ins, big, depth = 1) {
+  const r = runtime[ins.id];
+  const state = getState(ins);
+  const playBtn = r.isRunning
+    ? `<button class="icon-btn" title="Pause small timer" onclick="pauseTimer(${ins.id})">${ICONS.pause}</button>`
+    : `<button class="icon-btn" title="${r.isPaused ? 'Resume' : 'Start'} small timer" onclick="startTimer(${ins.id})">${ICONS.play}</button>`;
+  return `
+    <div class="control-row sub-row ${selectedId === ins.id ? 'selected' : ''}" data-id="${ins.id}" style="padding-left:${12 + (depth - 1) * 18}px;">
+      <div class="sub-label">${depth > 1 ? `Small timer, level ${depth}` : 'Small timer'} · ${POSITION_LABELS[big.inset_position] || 'Bottom Right'} · ${SIZE_LABELS[big.inset_size] || 'Small'}</div>
+      <div class="sub-body">
+        <div class="row-info">
+          <div class="row-name" style="color:#fff">${nameHTML(ins, 'row')}</div>
+          <div class="row-state">${typeLabel(ins)} · ${state.charAt(0).toUpperCase() + state.slice(1)}</div>
+          ${timeCellHTML(ins)}
+          <div class="row-stats">${rowStatsHTML(ins)}</div>
+        </div>
+        <div class="row-icons">
+          ${playBtn}
+          <button class="icon-btn" title="Restart small timer" onclick="restartTimer(${ins.id})">${ICONS.restart}</button>
+        </div>
+      </div>
+    </div>
+    ${subRowsHTML(ins, depth + 1)}`;
 }
 
 // ---------- Timer controls ----------
@@ -1228,12 +1346,11 @@ function getShownTimer() {
 
 function pushLive() {
   const shown = getShownTimer();
-  const ins = insetOf(shown);
   Store.setLive({
     timer: shown,
     elapsed: shown ? getElapsed(shown.id) : 0,
     isRunning: shown ? !!runtime[shown.id].isRunning : false,
-    inset: ins ? { timer: ins, elapsed: getElapsed(ins.id), isRunning: !!runtime[ins.id].isRunning } : null
+    inset: shown ? liveChain(shown) : null
   }).catch(() => {});
 }
 
@@ -1248,6 +1365,7 @@ function renderPreviews() {
         name: !isBlank(t) && t.show_title ? t.name : '',
         value: escapeHtml(slideValue(t)),
         colour: t.colour, size: t.size, position: t.position, showTime: !isBlank(t) && !!t.show_current_time,
+        insetHtml: insetTreeHTML(insetChain(t), t),
       })}
       <div class="preview-footer" style="color:#fff">${nameHTML(t, 'preview')}</div>
     </div>`).join('');
@@ -1286,18 +1404,19 @@ function renderControlRows() {
   const scroll = el.scrollTop;
   if (timers.length === 0) { el.innerHTML = '<div class="empty-state">No timers yet.</div>'; el.style.maxHeight = ''; return; }
   rerendering = true;
-  el.innerHTML = timers.map((t, i) => {
+  const top = topTimers();
+  el.innerHTML = top.map((t, i) => {
     const r = runtime[t.id];
     const state = getState(t);
     const mainBtn = isStatic(t) ? '' : r.isRunning
       ? `<button class="icon-btn" title="Pause" onclick="pauseTimer(${t.id})">${ICONS.pause}</button>`
       : `<button class="icon-btn" title="${r.isPaused ? 'Resume' : 'Start'}" onclick="startTimer(${t.id})">${ICONS.play}</button>`;
-    return `
+    const row = `
       <div class="control-row ${selectedId === t.id ? 'selected' : ''}" data-id="${t.id}">
         <div class="move-col">
           <button class="move-btn" title="Move up" ${i === 0 ? 'disabled' : ''} onclick="moveTimerBy(${t.id}, -1)">${ICONS.up}</button>
           <div class="drag-handle" title="Drag to reorder">${DRAG_HANDLE}</div>
-          <button class="move-btn" title="Move down" ${i === timers.length - 1 ? 'disabled' : ''} onclick="moveTimerBy(${t.id}, 1)">${ICONS.down}</button>
+          <button class="move-btn" title="Move down" ${i === top.length - 1 ? 'disabled' : ''} onclick="moveTimerBy(${t.id}, 1)">${ICONS.down}</button>
         </div>
         <div class="row-info" onclick="selectTimer(${t.id})">
           <div class="row-name" style="color:#fff">${nameHTML(t, 'row')}</div>
@@ -1312,13 +1431,23 @@ function renderControlRows() {
         </div>
       </div>
     `;
+    // A big timer with a small timer gets both in one box: the big timer's row, then the small timer below it
+    const ins = insetOf(t);
+    return ins ? `<div class="control-group ${selectedId === t.id ? 'selected' : ''}">${row}${subRowsHTML(t)}</div>` : row;
   }).join('');
   setTimeout(() => { rerendering = false; }, 0);
-  timers.forEach(t => {
+  top.forEach(t => {
     const row = el.querySelector(`.control-row[data-id="${t.id}"]`);
+    const box = row && row.closest('.control-group');
     if (row) applyRunColour(row, getRunColour(t));
+    if (box) applyRunColour(box, getRunColour(t));
   });
-  bindDrag(el, '.control-row', true);
+  el.querySelectorAll('.sub-row').forEach(sub => {
+    const x = timers.find(y => y.id === Number(sub.dataset.id));
+    if (x) applyRunColour(sub, getRunColour(x));
+  });
+  // The small timer's row is not a separate row, so it is not dragged on its own
+  bindDrag(el, '.control-row:not(.sub-row)', true);
   restoreEditFocus();
   limitVisibleRows();
   el.scrollTop = scroll;
@@ -1488,7 +1617,7 @@ async function commitEdit(id, fromBlur) {
 const VISIBLE_CONTROL_ROWS = 4;
 function limitVisibleRows() {
   const el = document.getElementById('control-rows');
-  const rows = el.querySelectorAll('.control-row');
+  const rows = [...el.children]; // one item per timer; a big timer with a small timer is one item
   if (rows.length <= VISIBLE_CONTROL_ROWS) { el.style.maxHeight = ''; return; }
   const last = rows[VISIBLE_CONTROL_ROWS - 1];
   const bottom = last.getBoundingClientRect().bottom - el.getBoundingClientRect().top + el.scrollTop;
@@ -1621,8 +1750,12 @@ function renderEditor(force) {
   document.getElementById('e-show-current-time').checked = !!t.show_current_time;
   document.getElementById('e-text').value = t.text || '';
   // Small timers that can go inside this one: any running-type timer that has no small timer of its own
+  // Choices: not this timer, not a timer that holds this one (that would loop), and not already another timer's small timer
+  const holders = new Set();
+  for (let a = hostOf(t); a && !holders.has(a.id); a = hostOf(a)) holders.add(a.id);
+  const usedElsewhere = new Set(timers.filter(y => y.id !== t.id && y.inset_id != null).map(y => y.inset_id));
   document.getElementById('e-inset').innerHTML = '<option value="">None</option>' + timers
-    .filter(x => x.id !== t.id && (x.id === t.inset_id || (!isStatic(x) && x.inset_id == null)))
+    .filter(x => x.id !== t.id && !holders.has(x.id) && !isStatic(x) && !usedElsewhere.has(x.id))
     .map(x => `<option value="${x.id}">${escapeHtml(x.name)}</option>`).join('');
   document.getElementById('e-inset').value = t.inset_id == null ? '' : String(t.inset_id);
   document.getElementById('e-inset-position').value = t.inset_position || 'bottom-right';
@@ -1722,6 +1855,8 @@ async function saveEdit(e) {
     }
     // A small timer that was taken out of this timer stops, so it is not left running out of view
     if (oldInset != null && oldInset !== t.inset_id) resetRun(oldInset);
+    // A small timer linked to a timer that is already running starts with it right away
+    if (t.inset_id != null && t.inset_id !== oldInset && runtime[t.id].isRunning) startLinked(t, true);
     addLog(t.name, 'EDITED', changed.join(', '));
     renderAll();
     renderEditor(true); // rebuild so the header and fields show the saved values
@@ -1797,12 +1932,14 @@ function clearDropTargets() {
 }
 
 function moveTimer(fromId, toId) {
-  const from = timers.findIndex(t => t.id === fromId);
-  const to = timers.findIndex(t => t.id === toId);
+  const visible = topTimers();
+  const from = visible.findIndex(t => t.id === fromId);
+  const to = visible.findIndex(t => t.id === toId);
   if (from < 0 || to < 0 || from === to) { dragId = null; return renderControlRows(); }
-  const [moved] = timers.splice(from, 1);
-  timers.splice(to, 0, moved);
+  const [moved] = visible.splice(from, 1);
+  visible.splice(to, 0, moved);
   dragId = null;
+  reorderTop(visible);
   saveOrder();
   renderAll();
 }
@@ -1813,11 +1950,13 @@ function saveOrder() {
 
 // Up/down arrow buttons on each control row (also works on touch screens, where dragging doesn't)
 function moveTimerBy(id, delta) {
-  const from = timers.findIndex(t => t.id === id);
+  const visible = topTimers();
+  const from = visible.findIndex(t => t.id === id);
   const to = from + delta;
-  if (from < 0 || to < 0 || to >= timers.length) return;
-  const [moved] = timers.splice(from, 1);
-  timers.splice(to, 0, moved);
+  if (from < 0 || to < 0 || to >= visible.length) return;
+  const [moved] = visible.splice(from, 1);
+  visible.splice(to, 0, moved);
+  reorderTop(visible);
   saveOrder();
   renderAll();
 }
@@ -1868,8 +2007,9 @@ function paintLiveBox(shown) {
   content.style.display = 'block';
 
   const showTime = !isBlank(shown) && !!shown.show_current_time;
-  const ins = insetOf(shown);
-  const insKey = ins ? [ins.id, ins.name, ins.show_title, ins.colour, ins.show_current_time, shown.inset_position, shown.inset_size].join('|') : '';
+  const chain = insetChain(shown);
+  const insKey = chain.map(x => [x.id, x.name, x.show_title, x.colour, x.show_current_time, x.inset_position, x.inset_size].join(':')).join('>')
+    + '|' + shown.inset_position + '|' + shown.inset_size;
   const key = [shown.id, shown.name, shown.show_title, shown.colour, shown.size, shown.position, showTime, isBlank(shown), shown.text, insKey].join('|');
   if (content.dataset.key !== key) {
     content.dataset.key = key;
@@ -1877,18 +2017,13 @@ function paintLiveBox(shown) {
       name: !isBlank(shown) && shown.show_title ? shown.name : '',
       value: escapeHtml(slideValue(shown)),
       colour: shown.colour, size: shown.size, position: shown.position, showTime,
+      insetHtml: insetTreeHTML(chain, shown),
     });
-    // The small timer goes inside the big timer's scene, so it is placed relative to it
-    if (ins) content.querySelector('.scene').insertAdjacentHTML('beforeend', insetHTML(ins, shown));
   } else {
     content.querySelector('.scene-value').textContent = slideValue(shown);
     const clock = content.querySelector('.scene-clock');
     if (clock) clock.textContent = nowHHMM();
-    if (ins) {
-      content.querySelector('.inset-value').textContent = formatTime(getDisplayValue(ins));
-      const iclock = content.querySelector('.inset-clock');
-      if (iclock) iclock.textContent = nowHHMM();
-    }
+    updateChainValues(content, chain);
   }
 }
 
@@ -1929,8 +2064,8 @@ function tick() {
         if (pv) pv.textContent = value;
         applyRunColour(card, getRunColour(t));
       }
-      const row = document.querySelector(`.control-row[data-id="${t.id}"]`);
-      if (row) {
+      // A small timer's row sits under its big timer, so both are updated here
+      document.querySelectorAll(`#control-rows .control-row[data-id="${t.id}"]`).forEach(row => {
         const timeEl = row.querySelector('.row-time'); // absent while this row's length is being edited
         if (timeEl) {
           timeEl.textContent = value;
@@ -1938,10 +2073,18 @@ function tick() {
         }
         row.querySelector('.row-stats').innerHTML = rowStatsHTML(t);
         applyRunColour(row, getRunColour(t));
-      }
+        const box = row.closest('.control-group');
+        if (box && !row.classList.contains('sub-row')) applyRunColour(box, getRunColour(t));
+      });
     }
   });
   if (structuralChange) { renderPreviews(); renderControlRows(); pushLive(); }
+  // Small timers inside the preview cards of the big timers keep counting too
+  timers.forEach(t => {
+    const card = document.querySelector(`.preview-card[data-id="${t.id}"]`);
+    const chain = card && insetChain(t);
+    if (chain && chain.length) updateChainValues(card, chain);
+  });
   document.querySelectorAll('#preview-list .scene-clock').forEach(s => s.textContent = nowHHMM());
   renderLiveBox();
   requestAnimationFrame(tick);

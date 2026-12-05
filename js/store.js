@@ -37,6 +37,17 @@
     network: () => http('GET', '/api/network')
   };
 
+  // The live state holds a chain: the shown timer's small timer, its small timer, and so on (at most 8 deep)
+  function normNode(n, depth = 0) {
+    if (!n || !n.timer || depth > 8) return null;
+    return { timer: n.timer, elapsed: Number(n.elapsed) || 0, isRunning: !!n.isRunning, inset: normNode(n.inset, depth + 1) };
+  }
+  // Each level's elapsed time moves on from the stamp while it runs
+  function nodeNow(n, stamp, now) {
+    if (!n) return null;
+    return { timer: n.timer, elapsed: n.elapsed + (n.isRunning ? (now - stamp) / 1000 : 0), isRunning: n.isRunning, inset: nodeNow(n.inset, stamp, now) };
+  }
+
   function read(key, fallback) {
     try {
       const value = JSON.parse(localStorage.getItem(key));
@@ -104,7 +115,13 @@
           if (!target) throw new Error('Small timer not found');
           if (target.id === id) throw new Error('A timer cannot be its own small timer');
           if (target.type === 'blank' || target.type === 'text') throw new Error('Blank and text slides cannot be a small timer');
-          if (target.inset_id !== null && target.inset_id !== undefined) throw new Error('That timer has its own small timer, so it cannot be one');
+          if (timers.some(x => x.id !== id && x.inset_id === target.id)) throw new Error('That timer is already the small timer of another timer');
+          // Walk down from the chosen timer: reaching this timer again would make a loop
+          let cur = target;
+          for (let n = 0; cur && n < 50; n++) {
+            if (cur.id === id) throw new Error('A small timer cannot contain the timer that holds it');
+            cur = (cur.inset_id != null) ? timers.find(x => x.id === cur.inset_id) : null;
+          }
         }
         timer.inset_id = payload.inset_id;
       }
@@ -134,23 +151,16 @@
       const state = read(LIVE_KEY, null);
       if (!state || !state.timer) return { timer: null, elapsed: 0, isRunning: false };
       const elapsed = state.elapsed + (state.isRunning ? (Date.now() - state.stamp) / 1000 : 0);
-      const ins = state.inset;
-      const inset = ins ? {
-        timer: ins.timer,
-        elapsed: ins.elapsed + (ins.isRunning ? (Date.now() - state.stamp) / 1000 : 0),
-        isRunning: ins.isRunning
-      } : null;
-      return { timer: state.timer, elapsed, isRunning: state.isRunning, inset };
+      return { timer: state.timer, elapsed, isRunning: state.isRunning, inset: nodeNow(state.inset, state.stamp, Date.now()) };
     },
 
     async setLive(body) {
-      const ins = body.inset && body.inset.timer ? body.inset : null;
       write(LIVE_KEY, {
         timer: body.timer || null,
         elapsed: Number(body.elapsed) || 0,
         isRunning: !!body.isRunning,
         stamp: Date.now(),
-        inset: ins ? { timer: ins.timer, elapsed: Number(ins.elapsed) || 0, isRunning: !!ins.isRunning } : null
+        inset: normNode(body.inset)
       });
       return { success: true };
     },
