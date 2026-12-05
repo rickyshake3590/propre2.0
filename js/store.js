@@ -37,6 +37,17 @@
     network: () => http('GET', '/api/network')
   };
 
+  // The live state holds a chain: the shown timer's small timer, its small timer, and so on (at most 8 deep)
+  function normNode(n, depth = 0) {
+    if (!n || !n.timer || depth > 8) return null;
+    return { timer: n.timer, elapsed: Number(n.elapsed) || 0, isRunning: !!n.isRunning, inset: normNode(n.inset, depth + 1) };
+  }
+  // Each level's elapsed time moves on from the stamp while it runs
+  function nodeNow(n, stamp, now) {
+    if (!n) return null;
+    return { timer: n.timer, elapsed: n.elapsed + (n.isRunning ? (now - stamp) / 1000 : 0), isRunning: n.isRunning, inset: nodeNow(n.inset, stamp, now) };
+  }
+
   function read(key, fallback) {
     try {
       const value = JSON.parse(localStorage.getItem(key));
@@ -68,9 +79,14 @@
         colour: payload.colour,
         show_title: payload.show_title ? 1 : 0,
         show_current_time: payload.show_current_time ? 1 : 0,
+        text: String(payload.text || '').trim(),
+        inset_id: null,
+        inset_position: 'bottom-right',
+        inset_size: 'small',
         created_at: now,
         updated_at: now
       };
+      if (timer.type === 'text' && !timer.text) throw new Error('Text is required for a text slide');
       write(TIMERS_KEY, [...read(TIMERS_KEY, []), timer]);
       write(NEXT_ID_KEY, id + 1);
       return timer;
@@ -87,10 +103,30 @@
       }
       if ('type' in payload) timer.type = payload.type;
       if ('duration_seconds' in payload) {
-        const minimum = (timer.type === 'countup' || timer.type === 'blank') ? 0 : 1;
+        const minimum = (timer.type === 'countup' || timer.type === 'blank' || timer.type === 'text') ? 0 : 1;
         if (!(payload.duration_seconds >= minimum)) throw new Error(`Duration must be at least ${minimum} second(s)`);
         timer.duration_seconds = payload.duration_seconds;
       }
+      if ('text' in payload) timer.text = String(payload.text || '').trim();
+      if (timer.type === 'text' && !timer.text) throw new Error('Text is required for a text slide');
+      if ('inset_id' in payload) {
+        const target = payload.inset_id === null ? null : read(TIMERS_KEY, []).find(t => t.id === payload.inset_id);
+        if (payload.inset_id !== null) {
+          if (!target) throw new Error('Small timer not found');
+          if (target.id === id) throw new Error('A timer cannot be its own small timer');
+          if (target.type === 'blank' || target.type === 'text') throw new Error('Blank and text slides cannot be a small timer');
+          if (timers.some(x => x.id !== id && x.inset_id === target.id)) throw new Error('That timer is already the small timer of another timer');
+          // Walk down from the chosen timer: reaching this timer again would make a loop
+          let cur = target;
+          for (let n = 0; cur && n < 50; n++) {
+            if (cur.id === id) throw new Error('A small timer cannot contain the timer that holds it');
+            cur = (cur.inset_id != null) ? timers.find(x => x.id === cur.inset_id) : null;
+          }
+        }
+        timer.inset_id = payload.inset_id;
+      }
+      if ('inset_position' in payload) timer.inset_position = payload.inset_position;
+      if ('inset_size' in payload) timer.inset_size = payload.inset_size;
       if ('position' in payload) timer.position = payload.position;
       if ('size' in payload) timer.size = payload.size;
       if ('colour' in payload) timer.colour = payload.colour;
@@ -105,6 +141,8 @@
       const timers = read(TIMERS_KEY, []);
       const remaining = timers.filter(t => t.id !== id);
       if (remaining.length === timers.length) throw new Error('Timer not found');
+      // A big timer whose small timer was deleted simply has none now
+      remaining.forEach(t => { if (t.inset_id === id) t.inset_id = null; });
       write(TIMERS_KEY, remaining);
     },
 
@@ -113,7 +151,7 @@
       const state = read(LIVE_KEY, null);
       if (!state || !state.timer) return { timer: null, elapsed: 0, isRunning: false };
       const elapsed = state.elapsed + (state.isRunning ? (Date.now() - state.stamp) / 1000 : 0);
-      return { timer: state.timer, elapsed, isRunning: state.isRunning };
+      return { timer: state.timer, elapsed, isRunning: state.isRunning, inset: nodeNow(state.inset, state.stamp, Date.now()) };
     },
 
     async setLive(body) {
@@ -121,7 +159,8 @@
         timer: body.timer || null,
         elapsed: Number(body.elapsed) || 0,
         isRunning: !!body.isRunning,
-        stamp: Date.now()
+        stamp: Date.now(),
+        inset: normNode(body.inset)
       });
       return { success: true };
     },
