@@ -1320,6 +1320,27 @@ function editKey(e, id) {
   else if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
 }
 
+// A running or paused countdown changed to a shorter length keeps the time already run:
+// it jumps to the matching point and carries on (or ends if that time has passed).
+function keepsProgress(t, r, newSeconds) {
+  return !!r && (r.isRunning || r.isPaused) && isCountdown(t) && newSeconds < t.duration_seconds;
+}
+
+// Call after the new length is saved. Clamps the elapsed time to the new length.
+function jumpToLength(t, r, newSeconds) {
+  const elapsed = getElapsed(t.id);
+  if (elapsed >= newSeconds) {
+    r.elapsedBase = newSeconds;
+    r.isRunning = false;
+    r.isPaused = false;
+    r.startedClock = null;
+    addLog(t.name, 'ENDED', typeLabel(t));
+    return;
+  }
+  r.elapsedBase = elapsed;
+  if (r.isRunning) r.startedAt = performance.now();
+}
+
 async function commitEdit(id, fromBlur) {
   if (editingId !== id || (fromBlur && rerendering)) return;
   const t = timers.find(x => x.id === id);
@@ -1334,17 +1355,22 @@ async function commitEdit(id, fromBlur) {
 
   const r = runtime[id];
   editingId = null;
-  if (r && (r.isRunning || r.isPaused) && !(await askConfirm(`Change "${t.name}" to ${formatTime(secs)}? This resets the timer.`, { title: 'Change length', confirmLabel: 'Change', danger: true }))) {
+  const keeps = keepsProgress(t, r, secs);
+  if (!keeps && r && (r.isRunning || r.isPaused) && !(await askConfirm(`Change "${t.name}" to ${formatTime(secs)}? This resets the timer.`, { title: 'Change length', confirmLabel: 'Change', danger: true }))) {
     renderControlRows();
     return;
   }
   try {
     const updated = await updateTimer(id, { duration_seconds: secs });
     t.duration_seconds = updated.duration_seconds;
-    r.isRunning = false;
-    r.isPaused = false;
-    r.elapsedBase = 0;
-    r.startedClock = null;
+    if (keeps) {
+      jumpToLength(t, r, secs);
+    } else {
+      r.isRunning = false;
+      r.isPaused = false;
+      r.elapsedBase = 0;
+      r.startedClock = null;
+    }
     addLog(t.name, 'EDITED', `Set to ${fmtDur(secs)}`);
   } catch (err) {
     await showAlert(err.message);
@@ -1513,13 +1539,16 @@ async function saveEdit(e) {
   if (changed.length === 0) return renderEditor(true);
 
   // Changing the length or type restarts the timer, so confirm first if it is running or paused
-  const restarts = payload.duration_seconds !== t.duration_seconds || type !== t.type;
   const r = runtime[t.id];
+  // A shorter length on a running or paused countdown jumps to the matching point instead of restarting
+  const keeps = type === t.type && keepsProgress(t, r, payload.duration_seconds);
+  const restarts = !keeps && (payload.duration_seconds !== t.duration_seconds || type !== t.type);
   if (restarts && r && (r.isRunning || r.isPaused) && !(await askConfirm(`Save changes to "${t.name}"? This resets the timer.`, { title: 'Save changes', confirmLabel: 'Save', danger: true }))) return;
 
   try {
     const updated = await updateTimer(t.id, payload);
     Object.assign(t, updated);
+    if (keeps) jumpToLength(t, r, payload.duration_seconds);
     if (restarts) {
       r.isRunning = false;
       r.isPaused = false;
