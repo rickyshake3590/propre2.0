@@ -82,6 +82,11 @@
 <script src="js/store.js"></script>
 <script>
 const COLOUR_MAP = { white: '#eaeaea', yellow: '#FFD700', red: '#ff1414' };
+const HEX_COLOUR = /^#[0-9a-f]{6}$/i;
+function colourHex(c) {
+  if (Object.prototype.hasOwnProperty.call(COLOUR_MAP, c)) return COLOUR_MAP[c];
+  return HEX_COLOUR.test(c || '') ? c.toLowerCase() : '#eaeaea';
+}
 
 let live = null;
 let fetchedAt = 0;
@@ -178,7 +183,7 @@ function paint(t) {
     inner.style.textAlign = textAlign;
     inner.innerHTML = `
       ${t.show_title ? `<div class="scene-name">${escapeHtml(t.name)}</div>` : ''}
-      <div class="scene-value" style="color:${COLOUR_MAP[t.colour] || '#eaeaea'}">${escapeHtml(value)}</div>
+      <div class="scene-value" style="color:${colourHex(t.colour)}">${escapeHtml(value)}</div>
       ${t.show_current_time ? `<div class="scene-clock">${nowHHMM()}</div>` : ''}`;
   } else {
     inner.querySelector('.scene-value').textContent = value;
@@ -204,7 +209,7 @@ function insetTreeHTML(nodes, shown) {
     const host = k === 0 ? shown : nodes[k - 1].timer;
     html = `<div class="inset size-${host.inset_size || 'small'}" style="${insetPlace(host.inset_position || 'bottom-right')}">
       ${t.show_title ? `<div class="inset-name">${escapeHtml(t.name)}</div>` : ''}
-      <div class="inset-value" style="color:${COLOUR_MAP[t.colour] || '#eaeaea'}"></div>
+      <div class="inset-value" style="color:${colourHex(t.colour)}"></div>
       ${t.show_current_time ? `<div class="inset-clock">${nowHHMM()}</div>` : ''}
       ${html}
     </div>`;

@@ -48,6 +48,15 @@
     return { timer: n.timer, elapsed: n.elapsed + (n.isRunning ? (now - stamp) / 1000 : 0), isRunning: n.isRunning, inset: nodeNow(n.inset, stamp, now) };
   }
 
+  // A colour is a preset name or a #rrggbb value from the colour wheel
+  function colourValue(c) {
+    if (c === undefined || c === null || c === '') return 'white';
+    const v = String(c);
+    if (['white', 'yellow', 'red'].includes(v)) return v;
+    if (/^#[0-9a-f]{6}$/i.test(v)) return v.toLowerCase();
+    throw new Error('Colour must be a preset (white, yellow, red) or a #rrggbb value');
+  }
+
   function read(key, fallback) {
     try {
       const value = JSON.parse(localStorage.getItem(key));
@@ -76,7 +85,7 @@
         type: payload.type,
         position: payload.position,
         size: payload.size,
-        colour: payload.colour,
+        colour: colourValue(payload.colour),
         show_title: payload.show_title ? 1 : 0,
         show_current_time: payload.show_current_time ? 1 : 0,
         text: String(payload.text || '').trim(),
@@ -129,7 +138,7 @@
       if ('inset_size' in payload) timer.inset_size = payload.inset_size;
       if ('position' in payload) timer.position = payload.position;
       if ('size' in payload) timer.size = payload.size;
-      if ('colour' in payload) timer.colour = payload.colour;
+      if ('colour' in payload) timer.colour = colourValue(payload.colour);
       if ('show_title' in payload) timer.show_title = payload.show_title ? 1 : 0;
       if ('show_current_time' in payload) timer.show_current_time = payload.show_current_time ? 1 : 0;
       timer.updated_at = new Date().toISOString();

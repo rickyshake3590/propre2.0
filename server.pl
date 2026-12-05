@@ -157,6 +157,14 @@ sub in_list {
     return 0;
 }
 
+# A colour is a preset name or a #rrggbb value from the colour wheel
+sub valid_colour {
+    my ($v) = @_;
+    return 0 if !defined $v || ref $v;
+    return 1 if in_list($v, @COLOURS);
+    return $v =~ m{\A#[0-9a-fA-F]{6}\z} ? 1 : 0;
+}
+
 sub json_reply { my ($status, $data) = @_; return ($status, 'application/json', $JSON->encode($data)); }
 sub err        { my ($status, $msg) = @_; return json_reply($status, { error => $msg }); }
 sub forbid     { return err(403, 'Only the main computer can do that'); }
@@ -323,7 +331,9 @@ sub route {
         return err(400, 'Size must be one of: ' . join(', ', @SIZES)) unless in_list($size, @SIZES);
 
         my $colour = $body->{colour}; $colour = 'white' if !defined $colour || (!ref $colour && $colour eq '');
-        return err(400, 'Colour must be one of: ' . join(', ', @COLOURS)) unless in_list($colour, @COLOURS);
+        return err(400, 'Colour must be a preset (' . join(', ', @COLOURS) . ') or a #rrggbb value') unless valid_colour($colour);
+
+        $colour = lc $colour if $colour =~ m{\A#};
 
         my $show_title = exists $body->{show_title} ? ($body->{show_title} ? 1 : 0) : 1;
         my $show_time  = $body->{show_current_time} ? 1 : 0;
@@ -390,9 +400,9 @@ sub route {
             $set{size} = $body->{size};
         }
         if (exists $body->{colour}) {
-            return err(400, 'Colour must be one of: ' . join(', ', @COLOURS))
-                unless in_list($body->{colour}, @COLOURS);
-            $set{colour} = $body->{colour};
+            return err(400, 'Colour must be a preset (' . join(', ', @COLOURS) . ') or a #rrggbb value')
+                unless valid_colour($body->{colour});
+            $set{colour} = ($body->{colour} =~ m{\A#} ? lc $body->{colour} : $body->{colour});
         }
         if (exists $body->{show_title}) {
             $set{show_title} = $body->{show_title} ? 1 : 0;

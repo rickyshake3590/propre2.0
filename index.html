@@ -502,11 +502,13 @@
       </div>
       <div class="field">
         <label>Colour</label>
-        <select id="f-colour">
+        <select id="f-colour" onchange="syncColourPicker('f-colour','f-colour-picker')">
           <option value="white" selected>White</option>
           <option value="yellow">Yellow</option>
           <option value="red">Red</option>
+          <option value="custom">Custom colour…</option>
         </select>
+        <input type="color" id="f-colour-picker" value="#3366ff" hidden oninput="updateFormPreview()" style="width:60px; height:32px; margin-top:6px;">
       </div>
       <div class="field" style="display:flex; align-items:center; gap:8px; flex-direction:row;">
         <input type="checkbox" id="f-show-title" checked style="width:auto;">
@@ -562,11 +564,13 @@
         </div>
         <div class="field">
           <label>Colour</label>
-          <select id="s-colour">
+          <select id="s-colour" onchange="syncColourPicker('s-colour','s-colour-picker')">
             <option value="white" selected>White</option>
             <option value="yellow">Yellow</option>
             <option value="red">Red</option>
+            <option value="custom">Custom colour…</option>
           </select>
+          <input type="color" id="s-colour-picker" value="#3366ff" hidden oninput="updateFormPreview()" style="width:60px; height:32px; margin-top:6px;">
         </div>
         <div class="field" style="display:flex; align-items:center; gap:8px; flex-direction:row;">
           <input type="checkbox" id="s-show-title" checked style="width:auto;">
@@ -650,6 +654,30 @@ const LOG_KEY = 'propre_timer_log';
 const ORDER_KEY = 'propre_control_order';
 const DRAG_HANDLE = '<svg viewBox="0 0 10 16"><circle cx="2.5" cy="2.5" r="1.5"/><circle cx="7.5" cy="2.5" r="1.5"/><circle cx="2.5" cy="8" r="1.5"/><circle cx="7.5" cy="8" r="1.5"/><circle cx="2.5" cy="13.5" r="1.5"/><circle cx="7.5" cy="13.5" r="1.5"/></svg>';
 const COLOUR_MAP = { white: '#eaeaea', yellow: '#FFD700', red: '#ff1414' };
+const HEX_COLOUR = /^#[0-9a-f]{6}$/i;
+// A stored colour is a preset name or a #rrggbb value chosen with the colour wheel
+function colourHex(c) {
+  if (Object.prototype.hasOwnProperty.call(COLOUR_MAP, c)) return COLOUR_MAP[c];
+  return HEX_COLOUR.test(c || '') ? c.toLowerCase() : '#eaeaea';
+}
+// Colour dropdowns: the picker (colour wheel) only shows when "custom" is chosen
+function colourOf(selId, pickId) {
+  const v = document.getElementById(selId).value;
+  return v === 'custom' ? document.getElementById(pickId).value : v;
+}
+function syncColourPicker(selId, pickId) {
+  document.getElementById(pickId).hidden = document.getElementById(selId).value !== 'custom';
+}
+function setColourField(selId, pickId, c) {
+  const sel = document.getElementById(selId);
+  if (Object.prototype.hasOwnProperty.call(COLOUR_MAP, c)) {
+    sel.value = c;
+  } else {
+    sel.value = 'custom';
+    document.getElementById(pickId).value = colourHex(c);
+  }
+  syncColourPicker(selId, pickId);
+}
 const POSITION_LABELS = {
   'top-left': 'Top Left', 'top-center': 'Top Center', 'top-right': 'Top Right',
   'middle-left': 'Middle Left', 'middle-center': 'Middle Center', 'middle-right': 'Middle Right',
@@ -795,7 +823,7 @@ function sceneHTML({ name, value, colour, size, position, showTime, extraClass =
     <div class="scene size-${size} ${extraClass}" ${attrs}>
       <div class="scene-inner" style="justify-content:${alignV}; align-items:${alignH}; text-align:${textAlign};">
         ${name ? `<div class="scene-name" style="color:${nameColour}">${escapeHtml(name)}</div>` : ''}
-        <div class="scene-value" style="color:${COLOUR_MAP[colour] || '#eaeaea'}">${value}</div>
+        <div class="scene-value" style="color:${colourHex(colour)}">${value}</div>
         ${showTime ? `<div class="scene-clock">${nowHHMM()}</div>` : ''}
       </div>
       ${insetHtml}
@@ -833,7 +861,7 @@ function updateFormPreview() {
   const showCurrentTime = document.getElementById('f-show-current-time').checked;
   const showTitle = document.getElementById('f-show-title').checked;
   const size = document.getElementById('f-size').value;
-  const colour = document.getElementById('f-colour').value;
+  const colour = colourOf('f-colour', 'f-colour-picker');
   const position = document.getElementById('f-position').value;
 
   const previewEl = document.getElementById('form-preview');
@@ -854,7 +882,7 @@ function updateFormPreview() {
     const small = {
       id: 'form-small', name: document.getElementById('s-name').value.trim(), type: sType,
       duration_seconds: sType === 'countup' ? 0 : (parseDuration(document.getElementById('s-duration').value) || 0),
-      colour: document.getElementById('s-colour').value,
+      colour: colourOf('s-colour', 's-colour-picker'),
       show_title: document.getElementById('s-show-title').checked,
       show_current_time: document.getElementById('s-show-current-time').checked,
       inset_position: sPos, inset_size: sSize
@@ -893,7 +921,6 @@ let priorPosition = 'middle-center';
 let priorSize = 'large';
 let typeAltarForced = false;
 document.getElementById('f-type').addEventListener('change', () => {
-  const colourSel = document.getElementById('f-colour');
   const nameEl = document.getElementById('f-name');
   const posSel = document.getElementById('f-position');
   const sizeSel = document.getElementById('f-size');
@@ -902,10 +929,10 @@ document.getElementById('f-type').addEventListener('change', () => {
   // Countup and Altar Call both force a colour; only Altar Call also forces name/position/size.
   const forcedColour = { countup: 'red', 'altar-call': 'yellow' }[type];
   if (forcedColour) {
-    if (!typeColourForced) priorColour = colourSel.value;
-    colourSel.value = forcedColour;
+    if (!typeColourForced) priorColour = colourOf('f-colour', 'f-colour-picker');
+    setColourField('f-colour', 'f-colour-picker', forcedColour);
   } else {
-    colourSel.value = priorColour;
+    setColourField('f-colour', 'f-colour-picker', priorColour);
   }
   typeColourForced = !!forcedColour;
 
@@ -968,7 +995,7 @@ document.getElementById('create-form').addEventListener('submit', async (e) => {
     text: document.getElementById('f-text').value.trim(),
     position: document.getElementById('f-position').value,
     size: document.getElementById('f-size').value,
-    colour: document.getElementById('f-colour').value,
+    colour: colourOf('f-colour', 'f-colour-picker'),
     show_title: document.getElementById('f-show-title').checked,
     show_current_time: document.getElementById('f-show-current-time').checked
   };
@@ -992,7 +1019,7 @@ document.getElementById('create-form').addEventListener('submit', async (e) => {
       duration_seconds: sType === 'countup' ? 0 : parseDuration(document.getElementById('s-duration').value),
       position: document.getElementById('s-position').value,
       size: document.getElementById('s-size').value,
-      colour: document.getElementById('s-colour').value,
+      colour: colourOf('s-colour', 's-colour-picker'),
       show_title: document.getElementById('s-show-title').checked,
       show_current_time: document.getElementById('s-show-current-time').checked
     };
@@ -1028,7 +1055,7 @@ document.getElementById('create-form').addEventListener('submit', async (e) => {
     document.getElementById('create-form').reset();
     updateDurationField();
     document.getElementById('f-size').value = 'large';
-    document.getElementById('f-colour').value = 'white';
+    setColourField('f-colour', 'f-colour-picker', 'white');
     document.getElementById('f-show-title').checked = true;
     priorColour = 'white';
     typeColourForced = false;
@@ -1277,7 +1304,7 @@ function insetTreeHTML(chain, big) {
     const host = k === 0 ? big : chain[k - 1];
     html = `<div class="inset size-${host.inset_size || 'small'}" style="${insetPlace(host.inset_position || 'bottom-right')}">
       ${ins.show_title ? `<div class="inset-name">${escapeHtml(ins.name)}</div>` : ''}
-      <div class="inset-value" style="color:${COLOUR_MAP[ins.colour] || '#eaeaea'}">${formatTime(getDisplayValue(ins))}</div>
+      <div class="inset-value" style="color:${colourHex(ins.colour)}">${formatTime(getDisplayValue(ins))}</div>
       ${ins.show_current_time ? `<div class="inset-clock">${nowHHMM()}</div>` : ''}
       ${html}
     </div>`;
@@ -1689,8 +1716,8 @@ function parseEditDuration(str) {
 
 function timeCellHTML(t) {
   if (isBlank(t)) return '<div class="row-time" style="color:var(--text-dim)">BLANK</div>';
-  if (isText(t)) return `<div class="row-time" style="color:${COLOUR_MAP[t.colour] || '#eaeaea'}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(t.text)}</div>`;
-  const colour = COLOUR_MAP[t.colour] || '#eaeaea';
+  if (isText(t)) return `<div class="row-time" style="color:${colourHex(t.colour)}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(t.text)}</div>`;
+  const colour = colourHex(t.colour);
   if (!isCountdown(t)) return `<div class="row-time" style="color:${colour}">${formatTime(getDisplayValue(t))}</div>`;
   if (editingId === t.id) {
     return `<input class="row-time-input" type="text" maxlength="8" placeholder="MM:SS" spellcheck="false" autocomplete="off"
@@ -1860,11 +1887,13 @@ function renderEditor(force) {
         </div>
         <div class="field">
           <label>Colour</label>
-          <select id="e-colour">
+          <select id="e-colour" onchange="syncColourPicker('e-colour','e-colour-picker')">
             <option value="white">White</option>
             <option value="yellow">Yellow</option>
             <option value="red">Red</option>
+            <option value="custom">Custom colour…</option>
           </select>
+          <input type="color" id="e-colour-picker" value="#3366ff" hidden style="width:60px; height:32px; margin-top:6px;">
         </div>
         <div id="e-inset-fields" style="display:contents;">
           <div class="field span-2">
@@ -1909,7 +1938,7 @@ function renderEditor(force) {
   document.getElementById('e-type').value = t.type;
   document.getElementById('e-position').value = t.position;
   document.getElementById('e-size').value = t.size;
-  document.getElementById('e-colour').value = t.colour;
+  setColourField('e-colour', 'e-colour-picker', t.colour);
   document.getElementById('e-show-title').checked = !!t.show_title;
   document.getElementById('e-show-current-time').checked = !!t.show_current_time;
   document.getElementById('e-text').value = t.text || '';
@@ -1945,7 +1974,7 @@ function updateEditDurationField() {
 // Same forcing as the Create form: Countup and Altar Call set the colour, Altar Call also sets name, position and size
 function onEditTypeChange() {
   const type = document.getElementById('e-type').value;
-  if (EDIT_FORCED_COLOUR[type]) document.getElementById('e-colour').value = EDIT_FORCED_COLOUR[type];
+  if (EDIT_FORCED_COLOUR[type]) setColourField('e-colour', 'e-colour-picker', EDIT_FORCED_COLOUR[type]);
   if (type === 'altar-call') {
     document.getElementById('e-name').value = 'Altar Call';
     document.getElementById('e-position').value = 'middle-center';
@@ -1970,7 +1999,7 @@ async function saveEdit(e) {
     text: document.getElementById('e-text').value.trim(),
     position: document.getElementById('e-position').value,
     size: document.getElementById('e-size').value,
-    colour: document.getElementById('e-colour').value,
+    colour: colourOf('e-colour', 'e-colour-picker'),
     show_title: document.getElementById('e-show-title').checked,
     show_current_time: document.getElementById('e-show-current-time').checked,
     inset_id: (type === 'text' || type === 'blank' || insetValue === '') ? null : Number(insetValue),
@@ -2255,7 +2284,7 @@ function tick() {
         const timeEl = row.querySelector('.row-time'); // absent while this row's length is being edited
         if (timeEl) {
           timeEl.textContent = value;
-          timeEl.style.color = COLOUR_MAP[t.colour] || '#eaeaea';
+          timeEl.style.color = colourHex(t.colour);
         }
         row.querySelector('.row-stats').innerHTML = rowStatsHTML(t);
         applyRunColour(row, getRunColour(t));
