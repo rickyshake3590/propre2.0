@@ -1732,10 +1732,10 @@ function editKey(e, id) {
   else if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
 }
 
-// A running or paused countdown changed to a shorter length jumps to the typed length and carries on
-// from there: the typed value is exactly where the countdown starts, with no time carried over.
+// A running or paused countdown changed to any other length (shorter or longer) jumps to the typed length
+// and carries on from there: the typed value is exactly where the countdown starts, with no time carried over.
 function keepsProgress(t, r, newSeconds) {
-  return !!r && (r.isRunning || r.isPaused) && isCountdown(t) && newSeconds < t.duration_seconds;
+  return !!r && (r.isRunning || r.isPaused) && isCountdown(t) && newSeconds !== t.duration_seconds;
 }
 
 // Call after the new length is saved. Starts from the full typed length; a running timer keeps running.
