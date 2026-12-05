@@ -24,11 +24,12 @@ my $HOST = $ENV{PROPRE_HOST} || '0.0.0.0';
 my $DATA = $ENV{PROPRE_DATA} || "$ROOT/timers.json";
 my $LEGACY_DB = "$ROOT/timers.db";   # timers from the old Python version are imported once
 
-my @TYPES     = qw(countdown countup altar-call blank);
+my @TYPES     = qw(countdown countup altar-call blank text);
 my @POSITIONS = qw(top-left top-center top-right middle-left middle-center middle-right
                    bottom-left bottom-center bottom-right);
 my @SIZES     = qw(extra-small small medium large);
 my @COLOURS   = qw(white yellow red);
+my @INSET_SIZES = qw(extra-small small medium);   # size of a small timer inside a big one
 my %STATIC_TYPES = ('.html' => 'text/html; charset=utf-8', '.ttf' => 'font/ttf', '.js' => 'application/javascript; charset=utf-8');
 my %REASON = (200 => 'OK', 201 => 'Created', 400 => 'Bad Request', 403 => 'Forbidden',
               404 => 'Not Found', 500 => 'Internal Server Error');
@@ -56,6 +57,10 @@ sub norm {
         colour            => (defined $r->{colour} ? "$r->{colour}" : 'white'),
         show_title        => (!defined $r->{show_title} || $r->{show_title} ? 1 : 0),
         show_current_time => ($r->{show_current_time} ? 1 : 0),
+        text              => (defined $r->{text} && !ref $r->{text} ? "$r->{text}" : ''),
+        inset_id          => (defined $r->{inset_id} && !ref $r->{inset_id} && $r->{inset_id} =~ /^\d+$/ ? 0 + $r->{inset_id} : undef),
+        inset_position    => (defined $r->{inset_position} ? "$r->{inset_position}" : 'bottom-right'),
+        inset_size        => (defined $r->{inset_size} ? "$r->{inset_size}" : 'small'),
         created_at        => (defined $r->{created_at} ? "$r->{created_at}" : now_stamp()),
         updated_at        => (defined $r->{updated_at} ? "$r->{updated_at}" : now_stamp()),
     };
@@ -74,6 +79,10 @@ sub out {
         colour            => "$t->{colour}",
         show_title        => ($t->{show_title} ? 1 : 0),
         show_current_time => ($t->{show_current_time} ? 1 : 0),
+        text              => "$t->{text}",
+        inset_id          => (defined $t->{inset_id} ? 0 + $t->{inset_id} : undef),
+        inset_position    => "$t->{inset_position}",
+        inset_size        => "$t->{inset_size}",
         created_at        => "$t->{created_at}",
         updated_at        => "$t->{updated_at}",
     };
@@ -152,6 +161,29 @@ sub json_reply { my ($status, $data) = @_; return ($status, 'application/json', 
 sub err        { my ($status, $msg) = @_; return json_reply($status, { error => $msg }); }
 sub forbid     { return err(403, 'Only the main computer can do that'); }
 
+# Countup, blank and text slides have no length, so 0 is allowed for them; the other types need at least 1 second
+sub min_duration { my ($type) = @_; return ($type eq 'countup' || $type eq 'blank' || $type eq 'text') ? 0 : 1; }
+
+sub clean_text {
+    my ($v) = @_;
+    return '' if !defined $v || ref $v;
+    $v =~ s/^\s+|\s+$//g;
+    return $v;
+}
+
+# A small timer goes inside a big one. It must be a countdown, countup or altar call, not the big timer itself,
+# and must not have a small timer of its own (only one level). Returns (id or undef, error message or undef).
+sub check_inset {
+    my ($val, $self) = @_;
+    return (undef, undef) if !defined $val || (!ref $val && $val eq '');
+    return (undef, 'Small timer must be a timer number') if ref $val || $val !~ /^\s*\d+\s*$/;
+    my $target = find_timer(int $val) or return (undef, 'Small timer not found');
+    return (undef, 'A timer cannot be its own small timer') if defined $self && $target->{id} == $self;
+    return (undef, 'Blank and text slides cannot be a small timer') if $target->{type} eq 'blank' || $target->{type} eq 'text';
+    return (undef, 'That timer has its own small timer, so it cannot be one') if defined $target->{inset_id};
+    return (int $val, undef);
+}
+
 sub parse_body {
     my ($raw) = @_;
     $raw = '{}' unless defined $raw && length $raw;
@@ -216,8 +248,15 @@ sub route {
         }
         if ($path eq '/api/live') {
             my $elapsed = $live{elapsed} + ($live{isRunning} ? Time::HiRes::time() - $live{stamp} : 0);
+            my $inset = undef;
+            if (my $ins = $live{inset}) {
+                my $ie = $ins->{elapsed} + ($ins->{isRunning} ? Time::HiRes::time() - $live{stamp} : 0);
+                $inset = { timer => $ins->{timer}, elapsed => 0 + $ie,
+                           isRunning => ($ins->{isRunning} ? JSON::PP::true : JSON::PP::false) };
+            }
             return json_reply(200, { timer => $live{timer}, elapsed => 0 + $elapsed,
-                                     isRunning => ($live{isRunning} ? JSON::PP::true : JSON::PP::false) });
+                                     isRunning => ($live{isRunning} ? JSON::PP::true : JSON::PP::false),
+                                     inset => $inset });
         }
         return serve_static($path, $local);
     }
@@ -232,8 +271,17 @@ sub route {
             $t = undef unless ref($t) eq 'HASH' && %$t;
             my $el = $body->{elapsed};
             $el = (defined $el && !ref $el && $el =~ /^\s*-?[\d.]+(?:[eE][+-]?\d+)?\s*$/) ? 0 + $el : 0;
+            # The small timer inside the shown timer, if any, shares the same time stamp
+            my $ins = $body->{inset};
+            $ins = undef unless ref($ins) eq 'HASH' && ref($ins->{timer}) eq 'HASH';
+            my $ie = 0;
+            if ($ins && defined $ins->{elapsed} && !ref $ins->{elapsed} && $ins->{elapsed} =~ /^\s*-?[\d.]+(?:[eE][+-]?\d+)?\s*$/) {
+                $ie = 0 + $ins->{elapsed};
+            }
             %live = (timer => $t, elapsed => $el, isRunning => ($body->{isRunning} ? 1 : 0),
-                     stamp => Time::HiRes::time());
+                     stamp => Time::HiRes::time(),
+                     inset => ($ins ? { timer => $ins->{timer}, elapsed => $ie,
+                                        isRunning => ($ins->{isRunning} ? 1 : 0) } : undef));
             return json_reply(200, { success => JSON::PP::true });
         }
         return err(404, 'Not found') unless $path eq '/api/timers';
@@ -247,7 +295,7 @@ sub route {
         return err(400, 'Type must be one of: ' . join(', ', @TYPES)) unless in_list($type, @TYPES);
 
         my $duration = parse_int($body->{duration_seconds});
-        my $minimum = ($type eq 'countup' || $type eq 'blank') ? 0 : 1;
+        my $minimum = min_duration($type);
         return err(400, "Duration must be at least $minimum second(s)")
             if !defined $duration || $duration < $minimum;
 
@@ -263,10 +311,25 @@ sub route {
         my $show_title = exists $body->{show_title} ? ($body->{show_title} ? 1 : 0) : 1;
         my $show_time  = $body->{show_current_time} ? 1 : 0;
 
+        my $text = clean_text($body->{text});
+        return err(400, 'Text is required for a text slide') if $type eq 'text' && $text eq '';
+        return err(400, 'Text must be 60 characters or fewer') if length($text) > 60;
+
+        my ($inset, $inset_err) = check_inset($body->{inset_id}, undef);
+        return err(400, $inset_err) if defined $inset_err;
+        my $inset_pos = $body->{inset_position};
+        $inset_pos = 'bottom-right' if !defined $inset_pos || (!ref $inset_pos && $inset_pos eq '');
+        return err(400, 'Small timer position must be one of: ' . join(', ', @POSITIONS)) unless in_list($inset_pos, @POSITIONS);
+        my $inset_size = $body->{inset_size};
+        $inset_size = 'small' if !defined $inset_size || (!ref $inset_size && $inset_size eq '');
+        return err(400, 'Small timer size must be one of: ' . join(', ', @INSET_SIZES)) unless in_list($inset_size, @INSET_SIZES);
+
         my $stamp = now_stamp();
         my $t = { id => $next_id++, name => $name, duration_seconds => $duration, type => $type,
                   position => $position, size => $size, colour => $colour, show_title => $show_title,
-                  show_current_time => $show_time, created_at => $stamp, updated_at => $stamp };
+                  show_current_time => $show_time, text => $text, inset_id => $inset,
+                  inset_position => $inset_pos, inset_size => $inset_size,
+                  created_at => $stamp, updated_at => $stamp };
         push @timers, $t;
         save();
         return json_reply(201, out($t));
@@ -294,7 +357,7 @@ sub route {
         # Countup and blank slides have no length, so 0 is allowed for them; the other types need at least 1 second
         my $type = exists $set{type} ? $set{type} : $t->{type};
         if (exists $body->{duration_seconds}) {
-            my $minimum = ($type eq 'countup' || $type eq 'blank') ? 0 : 1;
+            my $minimum = min_duration($type);
             my $d = parse_int($body->{duration_seconds});
             return err(400, "Duration must be at least $minimum second(s)") if !defined $d || $d < $minimum;
             $set{duration_seconds} = $d;
@@ -320,6 +383,26 @@ sub route {
         if (exists $body->{show_current_time}) {
             $set{show_current_time} = $body->{show_current_time} ? 1 : 0;
         }
+        if (exists $body->{text}) { $set{text} = clean_text($body->{text}); }
+        my $new_type = exists $set{type} ? $set{type} : $t->{type};
+        my $new_text = exists $set{text} ? $set{text} : $t->{text};
+        return err(400, 'Text is required for a text slide') if $new_type eq 'text' && $new_text eq '';
+        return err(400, 'Text must be 60 characters or fewer') if length($new_text) > 60;
+        if (exists $body->{inset_id}) {
+            my ($inset, $inset_err) = check_inset($body->{inset_id}, $t->{id});
+            return err(400, $inset_err) if defined $inset_err;
+            $set{inset_id} = $inset;
+        }
+        if (exists $body->{inset_position}) {
+            return err(400, 'Small timer position must be one of: ' . join(', ', @POSITIONS))
+                unless in_list($body->{inset_position}, @POSITIONS);
+            $set{inset_position} = $body->{inset_position};
+        }
+        if (exists $body->{inset_size}) {
+            return err(400, 'Small timer size must be one of: ' . join(', ', @INSET_SIZES))
+                unless in_list($body->{inset_size}, @INSET_SIZES);
+            $set{inset_size} = $body->{inset_size};
+        }
         return err(400, 'No fields to update') unless %set;
 
         $t->{$_} = $set{$_} for keys %set;
@@ -333,6 +416,8 @@ sub route {
         my $id = parse_int($1);
         my $t = find_timer($id) or return err(404, 'Timer not found');
         @timers = grep { $_ != $t } @timers;
+        # A big timer whose small timer was deleted simply has none now
+        $_->{inset_id} = undef for grep { defined $_->{inset_id} && $_->{inset_id} == $id } @timers;
         save();
         return json_reply(200, { success => JSON::PP::true, id => 0 + $id });
     }
