@@ -1320,24 +1320,15 @@ function editKey(e, id) {
   else if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
 }
 
-// A running or paused countdown changed to a shorter length keeps the time already run:
-// it jumps to the matching point and carries on (or ends if that time has passed).
+// A running or paused countdown changed to a shorter length jumps to the typed length and carries on
+// from there: the typed value is exactly where the countdown starts, with no time carried over.
 function keepsProgress(t, r, newSeconds) {
   return !!r && (r.isRunning || r.isPaused) && isCountdown(t) && newSeconds < t.duration_seconds;
 }
 
-// Call after the new length is saved. Clamps the elapsed time to the new length.
-function jumpToLength(t, r, newSeconds) {
-  const elapsed = getElapsed(t.id);
-  if (elapsed >= newSeconds) {
-    r.elapsedBase = newSeconds;
-    r.isRunning = false;
-    r.isPaused = false;
-    r.startedClock = null;
-    addLog(t.name, 'ENDED', typeLabel(t));
-    return;
-  }
-  r.elapsedBase = elapsed;
+// Call after the new length is saved. Starts from the full typed length; a running timer keeps running.
+function jumpToLength(t, r) {
+  r.elapsedBase = 0;
   if (r.isRunning) r.startedAt = performance.now();
 }
 
@@ -1364,7 +1355,7 @@ async function commitEdit(id, fromBlur) {
     const updated = await updateTimer(id, { duration_seconds: secs });
     t.duration_seconds = updated.duration_seconds;
     if (keeps) {
-      jumpToLength(t, r, secs);
+      jumpToLength(t, r);
     } else {
       r.isRunning = false;
       r.isPaused = false;
@@ -1548,7 +1539,7 @@ async function saveEdit(e) {
   try {
     const updated = await updateTimer(t.id, payload);
     Object.assign(t, updated);
-    if (keeps) jumpToLength(t, r, payload.duration_seconds);
+    if (keeps) jumpToLength(t, r);
     if (restarts) {
       r.isRunning = false;
       r.isPaused = false;
