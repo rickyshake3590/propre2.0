@@ -39,6 +39,28 @@ extended_display() {
     out;' 2>/dev/null
 }
 
+# Puts the output window into macOS full screen, the same as clicking its green button.
+# Raises the window first, then asks macOS for full screen through Accessibility. If that fails, it sends the
+# standard full screen shortcut (Ctrl+Cmd+F). Both need Terminal allowed to control the computer
+# (System Settings > Privacy & Security > Accessibility).
+make_fullscreen() {
+  local app="$1"
+  osascript -e "tell application \"$app\"
+    repeat with win in windows
+      if (URL of active tab of win) contains \"output.html\" then
+        set index of win to 1
+        exit repeat
+      end if
+    end repeat
+  end tell" >/dev/null 2>&1
+  sleep 0.5
+  osascript -e "tell application \"System Events\" to tell process \"$app\"
+    set frontmost to true
+    tell window 1 to set value of attribute \"AXFullScreen\" to true
+  end tell" >/dev/null 2>&1 \
+  || osascript -e "tell application \"System Events\" to tell process \"$app\" to keystroke \"f\" using {control down, command down}" >/dev/null 2>&1
+}
+
 # Opens the output screen fullscreen in a browser that supports kiosk mode (Chrome, Edge, Brave, Firefox),
 # otherwise in Safari fullscreen. If an extended display is connected, the Chromium-based browsers
 # open on that display, filling it, instead of on the main screen.
@@ -84,6 +106,8 @@ open_output() {
         done
         if [ -n "$bx" ] && [ "$bx" -ge "$x" ] && [ "$bx" -lt $((x + w)) ]; then
           echo "Output opened in $app on the chosen screen (window at x=$bx, y=$by, right $br, bottom $bb)."
+          # Only now, once the window is on the chosen screen: a full-screen window cannot be moved afterwards
+          make_fullscreen "$app"
         else
           echo "Output opened in $app, but it is not on the chosen screen. Window reported at: ${got:-no window found}"
           echo "  Chosen screen: x=$x, y=$y, size $w x $h"
