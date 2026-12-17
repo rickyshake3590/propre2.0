@@ -189,6 +189,8 @@
   .scene.size-medium .scene-clock { font-size: 16cqh; }
   .scene.size-large .scene-name { font-size: 11cqh; }
   .scene.size-large .scene-clock { font-size: 20cqh; }
+  /* A timer with a small timer inside it: the current time moves to the bottom-left corner, out of the column */
+  .scene.has-inset .scene-clock { position: absolute; left: 4cqw; bottom: 4cqh; margin-top: 0; }
 
   .preview-card {
     cursor: pointer;
@@ -820,7 +822,7 @@ function sceneHTML({ name, value, colour, size, position, showTime, extraClass =
   const alignH = position.endsWith('left') ? 'flex-start' : (position.endsWith('right') ? 'flex-end' : 'center');
   const textAlign = alignH === 'flex-start' ? 'left' : (alignH === 'flex-end' ? 'right' : 'center');
   return `
-    <div class="scene size-${size} ${extraClass}" ${attrs}>
+    <div class="scene size-${size} ${extraClass} ${insetHtml ? 'has-inset' : ''}" ${attrs}>
       <div class="scene-inner" style="justify-content:${alignV}; align-items:${alignH}; text-align:${textAlign};">
         ${name ? `<div class="scene-name" style="color:${nameColour}">${escapeHtml(name)}</div>` : ''}
         <div class="scene-value" style="color:${colourHex(colour)}">${value}</div>

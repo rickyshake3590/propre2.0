@@ -38,6 +38,8 @@
   .scene-inner.is-fading { opacity: 0; }
   .scene-name { line-height: 0.85; white-space: nowrap; color: #fff; margin-bottom: 1cqh; font-family: Helvetica, Arial, sans-serif; font-weight: 700; }
   .scene-clock { line-height: 0.85; white-space: nowrap; color: #8a8a8a; margin-top: 1cqh; font-variant-numeric: tabular-nums; }
+  /* A timer with a small timer inside it: the current time moves to the bottom-left corner, out of the column */
+  .scene.has-inset .scene-clock { position: absolute; left: 4cqw; bottom: 4cqh; margin-top: 0; }
   .scene-value { line-height: 0.85; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .scene.size-extra-small .scene-value { font-size: 18cqh; }
   .scene.size-extra-small .scene-name { font-size: 5.25cqh; }
@@ -190,6 +192,8 @@ function paint(t) {
     const clock = inner.querySelector('.scene-clock');
     if (clock) clock.textContent = nowHHMM();
   }
+  // Checked every frame, because a small timer can be added to or removed from a timer that is already on screen
+  scene.classList.toggle('has-inset', t.type !== 'text' && !!(live && live.inset));
   fitText(inner.querySelector('.scene-value'), inner, value);
 }
 
