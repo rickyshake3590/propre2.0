@@ -32,9 +32,16 @@
     createTimer: payload => http('POST', '/api/timers', payload),
     updateTimer: (id, payload) => http('PUT', `/api/timers/${id}`, payload),
     deleteTimer: id => http('DELETE', `/api/timers/${id}`),
+    importTimers: (timers, replace) => http('POST', '/api/timers/import', { timers, replace }),
     getLive: () => http('GET', '/api/live'),
     setLive: state => http('POST', '/api/live', state),
-    network: () => http('GET', '/api/network')
+    network: () => http('GET', '/api/network'),
+    sync: have => http('POST', '/api/session', have),
+    // action: start, join, leave, send or fetch
+    link: (action, payload) => http('POST', `/api/link/${action}`, payload || {}),
+    getOutput: () => http('GET', '/api/output'),
+    // action: try, keep, undo, identify or test
+    setOutput: (action, payload) => http('POST', `/api/output/${action}`, payload || {})
   };
 
   // The live state holds a chain: the shown timer's small timer, its small timer, and so on (at most 8 deep)
@@ -81,6 +88,7 @@
       const timer = {
         id,
         name: payload.name,
+        title: String(payload.title ?? payload.name).trim(),
         duration_seconds: payload.duration_seconds,
         type: payload.type,
         position: payload.position,
@@ -88,10 +96,13 @@
         colour: colourValue(payload.colour),
         show_title: payload.show_title ? 1 : 0,
         show_current_time: payload.show_current_time ? 1 : 0,
+        count_over: payload.count_over ? 1 : 0,
         text: String(payload.text || '').trim(),
         inset_id: null,
         inset_position: 'bottom-right',
         inset_size: 'small',
+        highlight: payload.highlight || '',
+        group_name: payload.group_name || '',
         created_at: now,
         updated_at: now
       };
@@ -108,8 +119,11 @@
       if ('name' in payload) {
         const name = String(payload.name).trim();
         if (!name) throw new Error('Timer name is required');
+        // A timer saved before titles were separate keeps its old name as its title
+        timer.title = timer.title ?? timer.name;
         timer.name = name;
       }
+      if ('title' in payload) timer.title = String(payload.title).trim();
       if ('type' in payload) timer.type = payload.type;
       if ('duration_seconds' in payload) {
         const minimum = (timer.type === 'countup' || timer.type === 'blank' || timer.type === 'text') ? 0 : 1;
@@ -135,11 +149,14 @@
         timer.inset_id = payload.inset_id;
       }
       if ('inset_position' in payload) timer.inset_position = payload.inset_position;
+      if ('highlight' in payload) timer.highlight = payload.highlight || '';
+      if ('group_name' in payload) timer.group_name = payload.group_name || '';
       if ('inset_size' in payload) timer.inset_size = payload.inset_size;
       if ('position' in payload) timer.position = payload.position;
       if ('size' in payload) timer.size = payload.size;
       if ('colour' in payload) timer.colour = colourValue(payload.colour);
       if ('show_title' in payload) timer.show_title = payload.show_title ? 1 : 0;
+      if ('count_over' in payload) timer.count_over = payload.count_over ? 1 : 0;
       if ('show_current_time' in payload) timer.show_current_time = payload.show_current_time ? 1 : 0;
       timer.updated_at = new Date().toISOString();
       write(TIMERS_KEY, timers);
@@ -158,9 +175,9 @@
     // Elapsed time keeps advancing while running, so it is computed from the stored stamp
     async getLive() {
       const state = read(LIVE_KEY, null);
-      if (!state || !state.timer) return { timer: null, elapsed: 0, isRunning: false };
+      if (!state || !state.timer) return { timer: null, elapsed: 0, isRunning: false, off: !!(state && state.off) };
       const elapsed = state.elapsed + (state.isRunning ? (Date.now() - state.stamp) / 1000 : 0);
-      return { timer: state.timer, elapsed, isRunning: state.isRunning, inset: nodeNow(state.inset, state.stamp, Date.now()) };
+      return { timer: state.timer, elapsed, isRunning: state.isRunning, inset: nodeNow(state.inset, state.stamp, Date.now()), off: !!state.off };
     },
 
     async setLive(body) {
@@ -169,7 +186,8 @@
         elapsed: Number(body.elapsed) || 0,
         isRunning: !!body.isRunning,
         stamp: Date.now(),
-        inset: normNode(body.inset)
+        inset: normNode(body.inset),
+        off: !!body.off
       });
       return { success: true };
     },
@@ -177,7 +195,13 @@
     // The mirror address only exists when the server is running
     async network() {
       return null;
-    }
+    },
+
+    // Choosing a screen needs the output window, which only the server version has
+    async sync() { return {}; },
+    async link() { return null; },
+    async getOutput() { return null; },
+    async setOutput() { return null; }
   };
 
   async function call(name, ...args) {
@@ -191,8 +215,17 @@
     createTimer: (...args) => call('createTimer', ...args),
     updateTimer: (...args) => call('updateTimer', ...args),
     deleteTimer: (...args) => call('deleteTimer', ...args),
+    importTimers: async (timers, replace) => {
+      await ready;
+      if (!serverMode) throw new Error('Import needs the ProPre2.0 app.');
+      return serverStore.importTimers(timers, replace);
+    },
     getLive: (...args) => call('getLive', ...args),
     setLive: (...args) => call('setLive', ...args),
-    network: (...args) => call('network', ...args)
+    network: (...args) => call('network', ...args),
+    sync: (...args) => call('sync', ...args),
+    link: (...args) => call('link', ...args),
+    getOutput: (...args) => call('getOutput', ...args),
+    setOutput: (...args) => call('setOutput', ...args)
   };
 })();

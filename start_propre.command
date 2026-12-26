@@ -43,8 +43,9 @@ extended_display() {
 # Raises the window first, then asks macOS for full screen through Accessibility. If that fails, it sends the
 # standard full screen shortcut (Ctrl+Cmd+F). Both need Terminal allowed to control the computer
 # (System Settings > Privacy & Security > Accessibility).
+# The process number matters: the dashboard's Chrome has the same name, and asking by name can pick that one.
 make_fullscreen() {
-  local app="$1"
+  local app="$1" pid="$2"
   osascript -e "tell application \"$app\"
     repeat with win in windows
       if (URL of active tab of win) contains \"output.html\" then
@@ -54,18 +55,37 @@ make_fullscreen() {
     end repeat
   end tell" >/dev/null 2>&1
   sleep 0.5
-  osascript -e "tell application \"System Events\" to tell process \"$app\"
+  osascript -e "tell application \"System Events\" to tell (first process whose unix id is $pid)
     set frontmost to true
     tell window 1 to set value of attribute \"AXFullScreen\" to true
   end tell" >/dev/null 2>&1 \
-  || osascript -e "tell application \"System Events\" to tell process \"$app\" to keystroke \"f\" using {control down, command down}" >/dev/null 2>&1
+  || osascript -e "tell application \"System Events\" to tell (first process whose unix id is $pid) to keystroke \"f\" using {control down, command down}" >/dev/null 2>&1
 }
 
+# Opens the output screen in ProPre2.0's own output window (output-app/main.swift). It covers the whole
+# screen, menu bar included, and needs no permissions. Fails if this Mac cannot run it.
+OUTPUT_APP="$PWD/output-app/propre-output"
+OUTPUT_APP_MIN_MACOS=13
+open_output_app() {
+  local url="$1" pid
+  [ -x "$OUTPUT_APP" ] || return 1
+  [ "$(sw_vers -productVersion | cut -d. -f1)" -ge "$OUTPUT_APP_MIN_MACOS" ] || return 1
+  # Close an output window left from an earlier run
+  pkill -f propre-output 2>/dev/null
+  nohup "$OUTPUT_APP" "$url" "$OUTPUT_DISPLAY" >> server.log 2>&1 </dev/null &
+  pid=$!
+  # If macOS refuses to run it, it is gone straight away
+  sleep 1
+  kill -0 "$pid" 2>/dev/null || return 1
+  echo "Output opened in the ProPre2.0 output window."
+}
+
+# Used when the output window above cannot run.
 # Opens the output screen fullscreen in a browser that supports kiosk mode (Chrome, Edge, Brave, Firefox),
 # otherwise in Safari fullscreen. If an extended display is connected, the Chromium-based browsers
 # open on that display, filling it, instead of on the main screen.
 open_output() {
-  local url="$1" app exe geom="" x y w h
+  local url="$1" app exe pid geom="" x y w h
   geom="$(extended_display "$OUTPUT_DISPLAY")"
   if [ -n "$OUTPUT_DISPLAY" ] && [ -z "$geom" ]; then
     echo "No screen named \"$OUTPUT_DISPLAY\" is connected. Using the first other screen instead."
@@ -85,6 +105,7 @@ open_output() {
         # Kiosk mode is not used: Chrome moves a kiosk window to the main screen and ignores the position,
         # and a full-screen window cannot be moved afterwards. A plain app window can be placed exactly.
         nohup "$exe" --app="$url" --user-data-dir="$PROFILE" --no-first-run >/dev/null 2>&1 &
+        pid=$!
         # Place the output window by its address, then read its position back to check it is on the chosen screen
         got=""; bx=""; by=""; br=""; bb=""
         for i in $(seq 1 75); do
@@ -107,7 +128,7 @@ open_output() {
         if [ -n "$bx" ] && [ "$bx" -ge "$x" ] && [ "$bx" -lt $((x + w)) ]; then
           echo "Output opened in $app on the chosen screen (window at x=$bx, y=$by, right $br, bottom $bb)."
           # Only now, once the window is on the chosen screen: a full-screen window cannot be moved afterwards
-          make_fullscreen "$app"
+          make_fullscreen "$app" "$pid"
         else
           echo "Output opened in $app, but it is not on the chosen screen. Window reported at: ${got:-no window found}"
           echo "  Chosen screen: x=$x, y=$y, size $w x $h"
@@ -154,5 +175,5 @@ if ! { [ -f "$WATCH_PIDFILE" ] && kill -0 "$(cat "$WATCH_PIDFILE")" 2>/dev/null;
 fi
 
 open "$BASE/index.html"
-open_output "$BASE/output.html"
+open_output_app "$BASE/output.html" || open_output "$BASE/output.html"
 exit 0

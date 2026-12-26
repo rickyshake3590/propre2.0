@@ -41,7 +41,10 @@
   /* A timer with a small timer inside it: the current time moves to the bottom-left corner, out of the column */
   .scene.has-inset .scene-clock { position: absolute; left: 4cqw; bottom: 4cqh; margin-top: 0; }
   .scene-value { line-height: 0.85; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .scene.size-extra-small .scene-value { font-size: 18cqh; }
+  /* Small only: the same size and distance from the corner as the church's ProPresenter template
+     (digits 13.3% of the height, 1.8% from the right, 3% from the bottom) */
+  .scene.size-extra-small .scene-value { font-size: 18.43cqh; }
+  .scene.size-extra-small .scene-inner { padding: 1.72cqh 1.36cqw; }
   .scene.size-extra-small .scene-name { font-size: 5.25cqh; }
   .scene.size-extra-small .scene-clock { font-size: 8.25cqh; }
   .scene.size-small .scene-value { font-size: 24cqh; }
@@ -56,6 +59,9 @@
 
   /* Small timer inside the big one. Sized from the screen (cqh/cqw of .scene), placed at the big timer's chosen spot */
   /* The small timers cover the screen; each one is placed inside its host (the big timer or the small timer above it) */
+  /* Output off: only black. The page stays open and the timers carry on. */
+  #scene { transition: opacity 0.25s ease; }
+  #scene.is-off { opacity: 0; }
   #inset { position: absolute; inset: 0; pointer-events: none; transition: opacity 0.25s ease; }
   #inset.is-fading { opacity: 0; }
   #inset[hidden] { display: none; }
@@ -69,9 +75,25 @@
   .inset.size-small .inset-value { font-size: 14cqh; }
   .inset.size-small .inset-name { font-size: 4.5cqh; }
   .inset.size-small .inset-clock { font-size: 7cqh; }
-  .inset.size-medium .inset-value { font-size: 20cqh; }
-  .inset.size-medium .inset-name { font-size: 6cqh; }
-  .inset.size-medium .inset-clock { font-size: 9cqh; }
+  .inset.size-medium .inset-value { font-size: 18cqh; }
+  .inset.size-medium .inset-name { font-size: 5.25cqh; }
+  .inset.size-medium .inset-clock { font-size: 8.25cqh; }
+  /* The font leaves a little space after its last digit, so big times are moved by half of that to be truly centred */
+  .scene.size-large .scene-value, .scene.size-large .scene-clock { position: relative; left: 0.0146em; }
+  /* A message: normal letters, more than one line, and as large as fits (js/message.js) */
+  .scene.is-message .scene-value { left: 0; width: 100%; flex: none; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif; font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; white-space: pre-wrap; text-wrap: balance; }
+  /* Big + small: the clock and the small timer are the same size, under the two ends of a big 40:00. The empty space is the
+     same on the left and right, and above and below. They are measured from the middle, so they stay put while time runs. */
+  .scene.duo { --edge: max(3cqw, calc(50cqw - 58.3cqh)); --base: 12cqh; }
+  .scene.duo .scene-inner { padding-bottom: 26cqh; }
+  .scene.duo .scene-clock { position: absolute; left: var(--edge); bottom: var(--base); margin: 0; font-size: 22cqh; }
+  .scene.duo #inset > .inset { left: auto !important; right: calc(var(--edge) - 1.1cqh) !important; bottom: var(--base) !important; }
+  .scene.duo #inset > .inset > .inset-value { font-size: 22cqh; }
+  /* With a title above, the big time is a little smaller so everything has room */
+  .scene.duo:has(.scene-name) { --edge: max(3cqw, calc(50cqw - 51.8cqh)); --base: 7cqh; }
+  .scene.duo:has(.scene-name) .scene-inner { padding-bottom: 21.8cqh; }
+  .scene.duo .scene-name { font-size: 9cqh; margin-bottom: 3cqh; }
+  .scene.duo:has(.scene-name) .scene-value { font-size: 64cqh; }
 </style>
 </head>
 <body>
@@ -82,6 +104,7 @@
 </div>
 
 <script src="js/store.js"></script>
+<script src="js/message.js"></script>
 <script>
 const COLOUR_MAP = { white: '#eaeaea', yellow: '#FFD700', red: '#ff1414' };
 const HEX_COLOUR = /^#[0-9a-f]{6}$/i;
@@ -108,13 +131,38 @@ function formatTime(totalSeconds) {
 // What a timer shows in its value slot: its time, or the text of a text slide
 function valueFor(t, elapsed) {
   if (t.type === 'text') return t.text || '';
+  if (isOver(t, elapsed)) return formatTime(elapsed - t.duration_seconds + 1);
   return formatTime(t.type === 'countup' ? elapsed : Math.max(0, t.duration_seconds - elapsed));
 }
 
-// Shrinks long text so it stays on one line inside the screen (text is only measured when it changes)
+// Past 0:00 on a countdown that is set to count up afterwards. The first second reads 0:01, so 0:00 shows once.
+function isOver(t, elapsed) {
+  return !!t.count_over && t.type !== 'countup' && t.type !== 'text' && t.type !== 'blank' && elapsed > t.duration_seconds;
+}
+// The switch from counting down to counting up: the number stays on, and its colour blends smoothly into red from 0:00.
+// It follows the time, so nothing is delayed and every screen does it together. Paused past 0:00, it is simply red.
+const BLEND_SECONDS = 0.7;
+function overColour(from, past, running) {
+  const x = running ? Math.min(1, Math.max(0, past / BLEND_SECONDS)) : 1;
+  const k = x * x * (3 - 2 * x);
+  const part = (hex, i) => parseInt(hex.slice(i, i + 2), 16);
+  const a = colourHex(from), b = colourHex('red');
+  return '#' + [1, 3, 5].map(i => Math.round(part(a, i) + (part(b, i) - part(a, i)) * k).toString(16).padStart(2, '0')).join('');
+}
+
+function valueColour(t, elapsed, running) {
+  return isOver(t, elapsed) ? overColour(t.colour, elapsed - t.duration_seconds, running) : colourHex(t.colour);
+}
+
+// The number font arrives a moment after the page. Text measured before that would stay too small, so it is measured again.
+let fontReady = false;
+document.fonts.load("20px 'Big Noodle Tilting'", '0123456789:').catch(() => {}).then(() => { fontReady = true; });
+
+// Shrinks long text so it stays on one line inside the screen (only measured when the text or the screen changes)
 function fitText(el, inner, value) {
-  if (el.dataset.fitFor === value) return;
-  el.dataset.fitFor = value;
+  const key = `${value}|${inner.clientWidth}|${fontReady}`;
+  if (el.dataset.fitFor === key) return;
+  el.dataset.fitFor = key;
   el.style.fontSize = '';
   const cs = getComputedStyle(inner);
   const avail = inner.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
@@ -142,6 +190,9 @@ function escapeHtml(str) {
   div.textContent = String(str);
   return div.innerHTML;
 }
+
+// Beside the clock a small timer has two digits for the minutes
+const smallTime = text => (/^\d:/.test(text) ? '0' + text : text);
 
 function nowHHMM() {
   return new Date().toLocaleTimeString('en-US', { hour12: true, hour: 'numeric', minute: '2-digit' });
@@ -171,34 +222,46 @@ function paint(t) {
   }
   const elapsed = live.elapsed + (live.isRunning ? (performance.now() - fetchedAt) / 1000 : 0);
   const value = valueFor(t, elapsed);
+  const duo = t.type !== 'text' && !!live.inset && t.size === 'large' && t.position === 'middle-center' && (t.inset_position || 'bottom-right') === 'bottom-right';
+  const clockText = nowHHMM();
 
-  const key = [t.id, t.name, t.show_title, t.colour, t.size, t.position, t.show_current_time].join('|');
+  const key = [t.id, titleOf(t), t.colour, t.size, t.position, t.show_current_time].join('|');
   if (key !== paintedKey) {
     paintedKey = key;
     const alignV = t.position.startsWith('top') ? 'flex-start' : (t.position.startsWith('bottom') ? 'flex-end' : 'center');
     const alignH = t.position.endsWith('left') ? 'flex-start' : (t.position.endsWith('right') ? 'flex-end' : 'center');
     const textAlign = alignH === 'flex-start' ? 'left' : (alignH === 'flex-end' ? 'right' : 'center');
 
-    scene.className = `scene size-${t.size}`;
+    scene.className = `scene size-${t.size}${live.off ? ' is-off' : ''}`;
     inner.style.justifyContent = alignV;
     inner.style.alignItems = alignH;
     inner.style.textAlign = textAlign;
     inner.innerHTML = `
-      ${t.show_title ? `<div class="scene-name">${escapeHtml(t.name)}</div>` : ''}
-      <div class="scene-value" style="color:${colourHex(t.colour)}">${escapeHtml(value)}</div>
-      ${t.show_current_time ? `<div class="scene-clock">${nowHHMM()}</div>` : ''}`;
+      ${titleOf(t) ? `<div class="scene-name">${escapeHtml(titleOf(t))}</div>` : ''}
+      <div class="scene-value" style="color:${valueColour(t, elapsed, live.isRunning)}">${escapeHtml(value)}</div>
+      ${t.show_current_time ? `<div class="scene-clock">${clockText}</div>` : ''}`;
   } else {
     inner.querySelector('.scene-value').textContent = value;
+    inner.querySelector('.scene-value').style.color = valueColour(t, elapsed, live.isRunning);
     const clock = inner.querySelector('.scene-clock');
-    if (clock) clock.textContent = nowHHMM();
+    if (clock) clock.textContent = clockText;
   }
   // Checked every frame, because a small timer can be added to or removed from a timer that is already on screen
-  scene.classList.toggle('has-inset', t.type !== 'text' && !!(live && live.inset));
-  fitText(inner.querySelector('.scene-value'), inner, value);
+  // The time of day moves to the bottom left corner, unless the timer or the small timer is down there
+  scene.classList.toggle('duo', duo);
+  scene.classList.toggle('has-inset', t.type !== 'text' && !!(live && live.inset) && !t.position.startsWith('bottom') && t.inset_position !== 'bottom-left');
+  scene.classList.toggle('is-message', t.type === 'text');
+  if (t.type === 'text') fitMessage(inner.querySelector('.scene-value'), inner, t.size === 'large' || t.size === 'medium');
+  else fitText(inner.querySelector('.scene-value'), inner, value);
 }
 
 // The small timers inside the shown timer: live.inset is the first one, and each carries the next one in .inset.
 // Each small timer is placed inside its host, so a small timer's own small timer sits inside it.
+// The header to draw, or '' for none. It is separate from the timer's name, which only the dashboard shows.
+function titleOf(t) {
+  return t.show_title ? (t.title ?? t.name) : '';
+}
+
 function insetNodes() {
   const nodes = [];
   for (let n = live && live.inset; n && n.timer && nodes.length < 8; n = n.inset) nodes.push(n);
@@ -212,7 +275,7 @@ function insetTreeHTML(nodes, shown) {
     const t = nodes[k].timer;
     const host = k === 0 ? shown : nodes[k - 1].timer;
     html = `<div class="inset size-${host.inset_size || 'small'}" style="${insetPlace(host.inset_position || 'bottom-right')}">
-      ${t.show_title ? `<div class="inset-name">${escapeHtml(t.name)}</div>` : ''}
+      ${titleOf(t) ? `<div class="inset-name">${escapeHtml(titleOf(t))}</div>` : ''}
       <div class="inset-value" style="color:${colourHex(t.colour)}"></div>
       ${t.show_current_time ? `<div class="inset-clock">${nowHHMM()}</div>` : ''}
       ${html}
@@ -226,7 +289,7 @@ function paintInset(shown) {
   const el = document.getElementById('inset');
   const nodes = (shown && shown.type !== 'blank' && shown.type !== 'text') ? insetNodes() : [];
   if (!nodes.length) { el.hidden = true; el.dataset.key = ''; return; }
-  const key = nodes.map(n => [n.timer.id, n.timer.name, n.timer.show_title, n.timer.colour, n.timer.show_current_time,
+  const key = nodes.map(n => [n.timer.id, titleOf(n.timer), n.timer.colour, n.timer.show_current_time,
                               n.timer.inset_position, n.timer.inset_size].join(':')).join('>') + '|' + shown.inset_position + '|' + shown.inset_size;
   if (el.dataset.key !== key) {
     el.dataset.key = key;
@@ -240,7 +303,8 @@ function paintInset(shown) {
     const box = boxes[k];
     if (!box) return;
     const elapsed = n.elapsed + (n.isRunning ? (performance.now() - fetchedAt) / 1000 : 0);
-    box.querySelector(':scope > .inset-value').textContent = valueFor(n.timer, elapsed);
+    box.querySelector(':scope > .inset-value').textContent = smallTime(valueFor(n.timer, elapsed));
+    box.querySelector(':scope > .inset-value').style.color = valueColour(n.timer, elapsed, n.isRunning);
     const clock = box.querySelector(':scope > .inset-clock');
     if (clock) clock.textContent = nowHHMM();
   });
@@ -249,6 +313,7 @@ function paintInset(shown) {
 // When the shown timer changes, the text fades out, switches, then fades back in
 function render() {
   const inner = document.getElementById('scene-inner');
+  document.getElementById('scene').classList.toggle('is-off', !!(live && live.off));
   const shown = displayedTimer();
   const shownId = shown ? shown.id : null;
 

@@ -23,7 +23,10 @@ trap 'stop_all; rm -f "$PIDFILE"; exit 0' TERM HUP INT
 
 last=$(date +%s)
 while running; do
-  sleep 2
+  # Waiting on a background sleep lets the trap above run at once, not up to 2 seconds later,
+  # when it could stop a ProPre2.0 that has just been started again
+  sleep 2 &
+  wait $!
   now=$(date +%s)
   if [ $((now - last)) -gt $GAP ]; then
     echo "$(date '+%Y-%m-%d %H:%M:%S') The Mac woke from sleep. Stopping ProPre2.0."

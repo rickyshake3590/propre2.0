@@ -11,17 +11,24 @@ use IO::Socket::INET;
 use IO::Select;
 use JSON::PP;
 use Time::HiRes ();
+use Digest::MD5 qw(md5_hex);
 use FindBin qw($Bin);
 use POSIX qw(setsid strftime);
 use Sys::Hostname ();
 
 my $ROOT = $Bin;
+
+# Seconds since the Mac started. Used for every timer, because the time of day can jump when macOS corrects it.
+sub mono { return Time::HiRes::clock_gettime(Time::HiRes::CLOCK_MONOTONIC()); }
+
 my $PORT = $ENV{PROPRE_PORT} || 3000;
 # Listens on the network so a second computer (e.g. E2) can mirror the output screen.
 # Other computers are view-only: they can fetch the live state and output.html, nothing else.
 # Set PROPRE_HOST=127.0.0.1 to keep the server private to this computer.
 my $HOST = $ENV{PROPRE_HOST} || '0.0.0.0';
 my $DATA = $ENV{PROPRE_DATA} || "$ROOT/timers.json";
+my $OUTPUT_DATA = $ENV{PROPRE_OUTPUT_DATA} || "$ROOT/output-settings.json";   # this computer's screen choice
+my $LINK_DATA = $ENV{PROPRE_LINK_DATA} || "$ROOT/link.json";                    # this computer's Link code
 my $LEGACY_DB = "$ROOT/timers.db";   # timers from the old Python version are imported once
 
 my @TYPES     = qw(countdown countup altar-call blank text);
@@ -29,6 +36,7 @@ my @POSITIONS = qw(top-left top-center top-right middle-left middle-center middl
                    bottom-left bottom-center bottom-right);
 my @SIZES     = qw(extra-small small medium large);
 my @COLOURS   = qw(white yellow red);
+my @HIGHLIGHTS = qw(blue teal purple pink orange olive);   # dashboard only, never on the output
 my @INSET_SIZES = qw(extra-small small medium);   # size of a small timer inside a big one
 my %STATIC_TYPES = ('.html' => 'text/html; charset=utf-8', '.ttf' => 'font/ttf', '.js' => 'application/javascript; charset=utf-8');
 my %REASON = (200 => 'OK', 201 => 'Created', 400 => 'Bad Request', 403 => 'Forbidden',
@@ -38,7 +46,33 @@ my $JSON = JSON::PP->new->utf8->allow_nonref->canonical;
 
 my @timers;
 my $next_id = 1;
-my %live = (timer => undef, elapsed => 0, isRunning => 0, stamp => Time::HiRes::time());
+my %live = (timer => undef, elapsed => 0, isRunning => 0, stamp => mono());
+
+# Output window settings. "screen" is a screen's id (empty: automatic); "modes" is the resolution and frame rate
+# wanted for each screen id. A change is only tried at first: unless it is kept in time, the old settings come back,
+# so a picture that never appears cannot leave the operator stuck.
+my $TRIAL_SECONDS = 15;
+my $TEST_SECONDS  = 60;    # the test pattern goes away by itself, in case it is forgotten
+my %output = (screen => '', modes => {});
+my ($trial, $trial_ends, $test_ends, $identify) = (undef, 0, 0, 0);
+my ($output_status, $output_seen) = (undef, 0);
+
+# Link: two Macs that run the same timers. Each has its own full copy, so both carry on if the cable comes out.
+# ProPre2.0.app passes messages between the two servers (app/Link.swift); all the decisions are made here.
+#
+# The timer list has a version, "$tver", and "@tpast" holds the versions it was made from. A list replaces the other
+# Mac's list by itself only if it was made from it. Lists that were edited apart are left alone until a person
+# chooses one. Clicks ("%session") are shared only while both Macs have the same list; the latest click wins.
+my ($tver, @tpast) = (undef);
+my %session = (ver => undef, state => undef, changed_at => undef, adj => 0);
+# "live": this Mac may change things. Off is standby: it follows the other Mac and refuses every change made here.
+# last: the Mac this one was paired with, kept after Unlink so that one click pairs them again.
+# invite: a new id each time "Pair again" is pressed. The other Mac accepts each one once (invite_done).
+my %link = (node => '', code => '', on => 0, live => 1, last => undef, host => '', invite => '', invite_done => '');
+my %peer = (seen => 0, msg => undef, status => {}, app_seen => 0, near => 0, idle => 0);   # near: heard at all / idle: it is unlinked
+my $attempt = 0;                         # goes up when somebody asks to search again
+my ($force, $force_done) = ('', '');     # a "send my timers" request on its way out / the last one that came in
+my $version_top = 0;                     # the highest version number seen on either Mac
 
 # ---------------------------------------------------------------- storage
 
@@ -49,7 +83,9 @@ sub norm {
     return undef unless ref($r) eq 'HASH' && defined $r->{id} && defined $r->{name};
     return {
         id                => int($r->{id}),
-        name              => "$r->{name}",
+        name              => "$r->{name}",       # the label on the dashboard
+        # The header on the output. Timers from before the two were separate used their name, so they keep it.
+        title             => (defined $r->{title} && !ref $r->{title} ? "$r->{title}" : "$r->{name}"),
         duration_seconds  => int($r->{duration_seconds} || 0),
         type              => (defined $r->{type} ? "$r->{type}" : 'countdown'),
         position          => (defined $r->{position} ? "$r->{position}" : 'middle-center'),
@@ -57,10 +93,13 @@ sub norm {
         colour            => (defined $r->{colour} ? "$r->{colour}" : 'white'),
         show_title        => (!defined $r->{show_title} || $r->{show_title} ? 1 : 0),
         show_current_time => ($r->{show_current_time} ? 1 : 0),
+        count_over        => ($r->{count_over} ? 1 : 0),   # after 0:00 a countdown counts up in red
         text              => (defined $r->{text} && !ref $r->{text} ? "$r->{text}" : ''),
         inset_id          => (defined $r->{inset_id} && !ref $r->{inset_id} && $r->{inset_id} =~ /^\d+$/ ? 0 + $r->{inset_id} : undef),
         inset_position    => (defined $r->{inset_position} ? "$r->{inset_position}" : 'bottom-right'),
         inset_size        => (defined $r->{inset_size} ? "$r->{inset_size}" : 'small'),
+        highlight         => (in_list($r->{highlight}, @HIGHLIGHTS) ? "$r->{highlight}" : ''),
+        group_name        => substr(clean_text($r->{group_name}), 0, 30),
         created_at        => (defined $r->{created_at} ? "$r->{created_at}" : now_stamp()),
         updated_at        => (defined $r->{updated_at} ? "$r->{updated_at}" : now_stamp()),
     };
@@ -72,6 +111,7 @@ sub out {
     return {
         id                => 0 + $t->{id},
         name              => "$t->{name}",
+        title             => "$t->{title}",
         duration_seconds  => 0 + $t->{duration_seconds},
         type              => "$t->{type}",
         position          => "$t->{position}",
@@ -79,23 +119,125 @@ sub out {
         colour            => "$t->{colour}",
         show_title        => ($t->{show_title} ? 1 : 0),
         show_current_time => ($t->{show_current_time} ? 1 : 0),
+        count_over        => ($t->{count_over} ? 1 : 0),
         text              => "$t->{text}",
         inset_id          => (defined $t->{inset_id} ? 0 + $t->{inset_id} : undef),
         inset_position    => "$t->{inset_position}",
         inset_size        => "$t->{inset_size}",
+        highlight         => "$t->{highlight}",
+        group_name        => "$t->{group_name}",
         created_at        => "$t->{created_at}",
         updated_at        => "$t->{updated_at}",
     };
 }
 
+sub new_version { return ++$version_top . ".$link{node}"; }
+
+sub saw_version {
+    my ($v) = @_;
+    $version_top = $1 if defined $v && $v =~ /\A(\d{1,12})\./ && $1 > $version_top;
+}
+
+# Same answer on both Macs: the higher number, then the higher computer id
+sub version_cmp {
+    my ($x, $y) = @_;
+    my ($xn, $xi) = split /\./, (defined $x ? $x : '0.'), 2;
+    my ($yn, $yi) = split /\./, (defined $y ? $y : '0.'), 2;
+    return $xn <=> $yn || ($xi || '') cmp ($yi || '');
+}
+
+# Call after changing the timers
 sub save {
+    push @tpast, $tver if defined $tver;
+    $tver = new_version();
+    write_timers();
+}
+
+sub write_timers {
+    splice @tpast, 0, @tpast - 300 if @tpast > 300;
     my $tmp = "$DATA.tmp";
     my $fh;
     unless (open($fh, '>:raw', $tmp)) { warn "Could not save timers: $!\n"; return; }
     print $fh JSON::PP->new->utf8->pretty->canonical->encode(
-        { next_id => 0 + $next_id, timers => [ map { out($_) } @timers ] });
+        { next_id => 0 + $next_id, version => $tver, past => \@tpast, timers => [ map { out($_) } @timers ] });
     close $fh;
     rename $tmp, $DATA or warn "Could not save timers: $!\n";
+}
+
+sub load_link {
+    if (open(my $fh, '<:raw', $LINK_DATA)) {
+        my $d = eval { JSON::PP->new->utf8->decode(do { local $/; <$fh> }) };
+        if (ref($d) eq 'HASH' && ($d->{node} || '') =~ /\A[0-9a-f]{12}\z/) {
+            %link = (node => $d->{node}, code => clean_code($d->{code}), on => ($d->{on} ? 1 : 0),
+                     live => (!defined $d->{live} || $d->{live} ? 1 : 0));
+            $link{on} = 0 unless length $link{code};
+            $link{host} = clean_host($d->{host});
+            my $last = $d->{last};
+            $link{last} = { code => clean_code($last->{code}), name => clean_name($last->{name}), live => ($last->{live} ? 1 : 0) }
+                if ref($last) eq 'HASH' && length clean_code($last->{code});
+            for my $k (qw(invite invite_done)) { $link{$k} = is_invite($d->{$k}) ? $d->{$k} : ''; }
+        }
+    }
+    return if length $link{node};
+    $link{node} = substr(md5_hex(random_bytes()), 0, 12);
+    save_link();
+}
+
+sub is_invite { my ($v) = @_; return defined $v && !ref $v && $v =~ /\A[0-9a-f]{16}\z/; }
+# An IP address typed in by hand, with a port only if it is not the usual one
+sub clean_host {
+    my ($v) = @_;
+    return '' if !defined $v || ref $v;
+    $v =~ s/\s//g;
+    return '' unless $v =~ /\A(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?::(\d{1,5}))?\z/;
+    return (grep { $_ > 255 } $1, $2, $3, $4) || (defined $5 && ($5 < 1 || $5 > 65535)) ? '' : $v;
+}
+sub clean_name { my ($v) = @_; return defined $v && !ref $v ? substr("$v", 0, 60) : ''; }
+
+sub standby { return $link{on} && !$link{live}; }
+
+sub save_link {
+    my $tmp = "$LINK_DATA.tmp";
+    my $old = umask 077;   # the code is a password, so only this user can read the file
+    my $ok = open(my $fh, '>:raw', $tmp);
+    umask $old;
+    unless ($ok) { warn "Could not save the Link code: $!\n"; return; }
+    print $fh JSON::PP->new->utf8->pretty->canonical->encode(\%link);
+    close $fh;
+    rename $tmp, $LINK_DATA or warn "Could not save the Link code: $!\n";
+}
+
+sub random_bytes {
+    open(my $fh, '<:raw', '/dev/urandom') or die "No random numbers: $!\n";
+    read($fh, my $bytes, 32) == 32 or die "No random numbers\n";
+    return $bytes;
+}
+
+# No letters or digits that look alike
+my $CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+sub new_code { return join '', map { substr($CODE_LETTERS, ord($_) % 32, 1) } split //, substr(random_bytes(), 0, 8); }
+sub clean_code {
+    my ($v) = @_;
+    return '' if !defined $v || ref $v;
+    $v = uc $v;
+    $v =~ s/[\s-]//g;
+    return $v =~ /\A[$CODE_LETTERS]{8}\z/ ? $v : '';
+}
+
+sub load_output {
+    return unless open(my $fh, '<:raw', $OUTPUT_DATA);
+    my $d = eval { JSON::PP->new->utf8->decode(do { local $/; <$fh> }) };
+    my $clean = ref($d) eq 'HASH' ? clean_output($d->{screen}, $d->{modes}) : undef;
+    if ($clean) { %output = %$clean; } else { warn "Could not read $OUTPUT_DATA - using the automatic screen.\n"; }
+}
+
+sub save_output {
+    my $tmp = "$OUTPUT_DATA.tmp";
+    my $fh;
+    unless (open($fh, '>:raw', $tmp)) { warn "Could not save output settings: $!\n"; return; }
+    print $fh JSON::PP->new->utf8->pretty->canonical->encode(\%output);
+    close $fh;
+    rename $tmp, $OUTPUT_DATA or warn "Could not save output settings: $!\n";
 }
 
 sub migrate_legacy {
@@ -121,6 +263,8 @@ sub migrate_legacy {
     return $count;
 }
 
+sub is_version { my ($v) = @_; return defined $v && !ref $v && $v =~ /\A\d{1,12}\.[0-9a-f]{0,16}\z/ ? 1 : 0; }
+
 sub load_timers {
     if (-f $DATA) {
         my $text = do { local $/; open(my $fh, '<:raw', $DATA) or die "Cannot read $DATA: $!\n"; <$fh> };
@@ -132,6 +276,11 @@ sub load_timers {
                 $next_id = $t->{id} + 1 if $t->{id} >= $next_id;
             }
             $next_id = $d->{next_id} if defined $d->{next_id} && $d->{next_id} > $next_id;
+            if (is_version($d->{version})) {
+                $tver = $d->{version};
+                @tpast = grep { is_version($_) } @{ ref($d->{past}) eq 'ARRAY' ? $d->{past} : [] };
+                saw_version($_) for $tver, @tpast;
+            }
         } else {
             warn "Could not read $DATA - starting with no timers.\n";
         }
@@ -139,6 +288,7 @@ sub load_timers {
         my $n = migrate_legacy();
         if ($n) { print "Imported $n timer(s) from timers.db\n"; save(); }
     }
+    $tver = new_version() unless defined $tver;
 }
 
 # ---------------------------------------------------------------- helpers
@@ -223,6 +373,361 @@ sub out_node {
              inset => out_node($n->{inset}, $now) };
 }
 
+# Returns the settings if they are valid, or undef
+sub clean_output {
+    my ($screen, $modes) = @_;
+    $screen = '' unless defined $screen;
+    return undef if ref $screen || $screen !~ /\A[0-9A-Fa-f-]{0,40}\z/ || ref($modes) ne 'HASH';
+    my %m;
+    for my $id (keys %$modes) {
+        my $v = $modes->{$id};
+        return undef unless $id =~ /\A[0-9A-Fa-f-]{1,40}\z/;
+        return undef unless defined $v && !ref $v && $v =~ /\A\d{2,5}x\d{2,5}\@\d{1,3}\.\d\di?\z/;
+        $m{$id} = "$v";
+    }
+    return { screen => "$screen", modes => \%m };
+}
+
+sub output_now {
+    $trial = undef if $trial && mono() >= $trial_ends;
+    return $trial || \%output;
+}
+
+sub output_reply {
+    my $now = mono();
+    my $use = output_now();
+    return json_reply(200, {
+        settings => $use,
+        trial    => ($trial ? 0 + ($trial_ends - $now) : undef),
+        test     => ($test_ends > $now ? JSON::PP::true : JSON::PP::false),
+        running  => ($output_status && $now - $output_seen < 4 ? JSON::PP::true : JSON::PP::false),
+        status   => $output_status });
+}
+
+# ---------------------------------------------------------------- the running timers, shared by every dashboard
+
+# What the dashboard keeps: order, selected timer, open small timers, and for each timer that is not at rest
+# its elapsed seconds (e), running (r), paused (p) and start time to show (c). Returns undef if it is not valid.
+sub clean_session {
+    my ($d) = @_;
+    return undef unless ref($d) eq 'HASH' && ref($d->{run} || {}) eq 'HASH';
+    my $ids = sub { [ map { 0 + $_ } grep { defined $_ && !ref $_ && /\A\d{1,9}\z/ } @{ ref($_[0]) eq 'ARRAY' ? $_[0] : [] } ] };
+    my %run;
+    for my $id (keys %{ $d->{run} || {} }) {
+        my $r = $d->{run}{$id};
+        return undef unless $id =~ /\A\d{1,9}\z/ && ref($r) eq 'HASH';
+        my $e = $r->{e};
+        $e = 0 unless defined $e && !ref $e && $e =~ /\A-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\z/;
+        $run{$id} = { e => 0 + $e, r => ($r->{r} ? 1 : 0), p => ($r->{p} ? 1 : 0),
+                      c => (defined $r->{c} && !ref $r->{c} ? substr("$r->{c}", 0, 20) : undef) };
+    }
+    my ($sel) = @{ $ids->([ $d->{selected} ]) };
+    return { order => $ids->($d->{order}), open => $ids->($d->{open}), selected => $sel,
+             cleared => ($d->{cleared} ? 1 : 0), off => ($d->{off} ? 1 : 0), run => \%run };
+}
+
+# The live picture and the session share one time stamp, $live{stamp}
+sub session_now {
+    my $s = $session{state} or return undef;
+    my $add = mono() - $live{stamp};
+    return { %$s, run => { map { my $r = $s->{run}{$_}; ($_ => { %$r, e => 0 + ($r->{e} + ($r->{r} ? $add : 0)) }) } keys %{ $s->{run} } } };
+}
+
+sub live_now {
+    my $now = mono();
+    return { timer => $live{timer}, elapsed => 0 + ($live{elapsed} + ($live{isRunning} ? $now - $live{stamp} : 0)),
+             isRunning => ($live{isRunning} ? JSON::PP::true : JSON::PP::false), inset => out_node($live{inset}, $now),
+             off => ($live{off} ? JSON::PP::true : JSON::PP::false) };   # off: the output window shows black, and stays open
+}
+
+sub set_live {
+    my ($d) = @_;
+    my $t = $d->{timer};
+    $t = undef unless ref($t) eq 'HASH' && %$t;
+    my $el = $d->{elapsed};
+    $el = (defined $el && !ref $el && $el =~ /^\s*-?[\d.]+(?:[eE][+-]?\d+)?\s*$/) ? 0 + $el : 0;
+    # The small timers inside the shown timer share the same time stamp
+    %live = (timer => $t, elapsed => $el, isRunning => ($d->{isRunning} ? 1 : 0), stamp => mono(), inset => norm_node($d->{inset}), off => ($d->{off} ? 1 : 0));
+}
+
+# adj goes up when only the clock was corrected, so dashboards take the new times
+sub session_key { return defined $session{ver} ? "$session{ver}/$session{adj}" : ''; }
+
+# A dashboard says what it has, and gets back whatever is newer
+sub session_reply {
+    my ($body) = @_;
+    my %reply = (session_key => session_key(), timers_version => $tver, link => link_status());
+    $reply{session} = session_now() if defined $session{ver} && ($body->{session_key} || '') ne $reply{session_key};
+    $reply{timers} = [ map { out($_) } @timers ] if ($body->{timers_version} || '') ne $tver;
+    return json_reply(200, \%reply);
+}
+
+# ---------------------------------------------------------------- Link
+
+sub same_timers {
+    my ($x, $y) = @_;
+    my $flat = sub { $JSON->encode([ map { my %t = %{ out($_) }; delete @t{qw(created_at updated_at)}; \%t } sort { $a->{id} <=> $b->{id} } @{ $_[0] } ]) };
+    return $flat->($x) eq $flat->($y);
+}
+
+# Keeps a dated copy of the timers next to the timers file. False if that failed, and then nothing may be replaced.
+sub backup_timers {
+    my ($why) = @_;
+    return 1 unless @timers;
+    my $file = $DATA;
+    $file =~ s/(\.json)?\z/strftime("-before-$why-%Y%m%d-%H%M%S.json", localtime())/e;
+    my $fh;
+    if (open($fh, '>:raw', $file)
+        && print($fh JSON::PP->new->utf8->pretty->canonical->encode({ next_id => 0 + $next_id, timers => [ map { out($_) } @timers ] }))
+        && close($fh)) { return 1; }
+    warn "Could not back up the timers: $!\n";
+    return 0;
+}
+
+# Timers from a bundle file. They get new ids, so they never mix with timers that are already here or running.
+# The whole file is checked before anything changes. Returns an error text, or undef when done.
+sub import_timers {
+    my ($list, $replace) = @_;
+    return 'This file has no timers in it.' unless ref($list) eq 'ARRAY' && @$list;
+    return 'This file has too many timers (at most 500).' if @$list > 500;
+    my (@new, %new_id);
+    my $id = $next_id;
+    for my $r (@$list) {
+        return 'This is not a ProPre2.0 timer bundle.'
+            unless ref($r) eq 'HASH' && defined $r->{id} && !ref $r->{id} && $r->{id} =~ /\A\d{1,9}\z/ && !$new_id{$r->{id}}
+                && clean_text($r->{name}) ne '' && (!defined $r->{duration_seconds} || (!ref $r->{duration_seconds} && $r->{duration_seconds} =~ /\A\d{1,7}\z/));
+        my $t = peer_timer($r) or return 'This is not a ProPre2.0 timer bundle.';
+        $t->{name}  = substr(clean_text($t->{name}), 0, 60);
+        $t->{title} = substr(clean_text($t->{title}), 0, 60);
+        return "The timer \"$t->{name}\" in this file has no length." if $t->{duration_seconds} < min_duration($t->{type});
+        $new_id{$t->{id}} = $id;
+        $t->{id} = $id++;
+        push @new, $t;
+    }
+    # Small timers follow their big timer. A small timer has one big timer, and never holds itself.
+    my (%by_id, %used);
+    $by_id{$_->{id}} = $_ for @new;
+    for my $t (@new) {
+        my $small = defined $t->{inset_id} ? $new_id{$t->{inset_id}} : undef;
+        $t->{inset_id} = undef;
+        next if !defined $small || $used{$small} || $t->{type} =~ /\A(?:text|blank)\z/ || $by_id{$small}{type} =~ /\A(?:text|blank)\z/;
+        my $loop = 0;
+        for (my $x = $small; defined $x; $x = $by_id{$x}{inset_id}) { if ($x == $t->{id}) { $loop = 1; last; } }
+        next if $loop;
+        $t->{inset_id} = $small;
+        $used{$small} = 1;
+    }
+    return 'Your timers could not be backed up, so nothing was changed.' if $replace && !backup_timers('import');
+    @timers = $replace ? @new : (@timers, @new);
+    $next_id = $id;
+    save();
+    return undef;
+}
+
+sub take_timers {
+    my ($msg, $list, $backup) = @_;
+    return 0 if $backup && !backup_timers('link');
+    my %seen;
+    @tpast = grep { !$seen{$_}++ } @tpast, $tver, grep { is_version($_) } @{ $msg->{past} };
+    @timers = @$list;
+    $tver = $msg->{tver};
+    @tpast = grep { $_ ne $tver } @tpast;
+    for ($msg->{next_id}, map { $_->{id} + 1 } @timers) { $next_id = $_ if defined $_ && !ref $_ && /\A\d{1,9}\z/ && $_ > $next_id; }
+    write_timers();
+    return 1;
+}
+
+# A timer from the other Mac, with anything unexpected replaced by its normal value
+sub peer_timer {
+    my $t = norm($_[0]) or return undef;
+    $t->{type}           = 'countdown'     unless in_list($t->{type}, @TYPES);
+    $t->{position}       = 'middle-center' unless in_list($t->{position}, @POSITIONS);
+    $t->{size}           = 'large'         unless in_list($t->{size}, @SIZES);
+    $t->{colour}         = 'white'         unless valid_colour($t->{colour});
+    $t->{inset_position} = 'bottom-right'  unless in_list($t->{inset_position}, @POSITIONS);
+    $t->{inset_size}     = 'small'         unless in_list($t->{inset_size}, @INSET_SIZES);
+    return $t;
+}
+
+# The name of the big screen the output is on now, or '' when there is none
+sub screen_name {
+    return '' unless ref($output_status) eq 'HASH' && mono() - $output_seen < 4 && length($output_status->{output} || '');
+    for my $s (@{ ref($output_status->{screens}) eq 'ARRAY' ? $output_status->{screens} : [] }) {
+        return clean_name($s->{name}) || 'Screen' if ref($s) eq 'HASH' && ($s->{id} || '') eq $output_status->{output};
+    }
+    return '';
+}
+
+sub link_message {
+    return { node => $link{node}, tver => $tver, past => \@tpast, next_id => 0 + $next_id, timers => [ map { out($_) } @timers ],
+             sver => $session{ver}, session => session_now(), live => live_now(), force => $force, invite => $link{invite}, screen => screen_name(), may_change => $link{live},
+             age => (defined $session{changed_at} ? 0 + (mono() - $session{changed_at}) : undef) };
+}
+
+# Goes up when there is news for the other Mac
+sub link_key { return join '|', $link{live}, $tver, (defined $session{ver} ? $session{ver} : ''), $force, $link{invite}, $link{on}, screen_name(); }
+
+sub take_message {
+    my ($msg, $by_hand) = @_;
+    return unless ref($msg) eq 'HASH' && is_version($msg->{tver}) && ref($msg->{timers}) eq 'ARRAY';
+    return if !defined $msg->{node} || ref $msg->{node} || $msg->{node} !~ /\A[0-9a-f]{12}\z/ || $msg->{node} eq $link{node};
+    $msg->{past} = [] unless ref($msg->{past}) eq 'ARRAY';
+    my @list = grep { defined } map { peer_timer($_) } @{ $msg->{timers} };
+    saw_version($_) for $msg->{tver}, (is_version($msg->{sver}) ? $msg->{sver} : ());
+
+    if ($msg->{tver} ne $tver) {
+        my $forced = $by_hand;
+        if (defined $msg->{force} && !ref $msg->{force} && length $msg->{force} && $msg->{force} ne $force_done) {
+            $force_done = $msg->{force};
+            $forced = 1;
+        }
+        if ($forced) {
+            take_timers($msg, \@list, 1) or return;
+            @session{qw(ver state changed_at)} = (undef, undef, undef);   # take its running timers as well
+        } elsif (same_timers(\@timers, \@list)) {
+            # The same timers under two versions: both Macs settle on the higher one
+            if (version_cmp($msg->{tver}, $tver) > 0) { take_timers($msg, \@list, 0); }
+        } elsif (grep { defined $_ && $_ eq $tver } @{ $msg->{past} }) {
+            take_timers($msg, \@list, 0);
+        }
+    }
+    $peer{instep} = $msg->{tver} eq $tver ? 1 : 0;
+    # One of us still has to follow the other: not a real difference
+    $peer{differ} = !$peer{instep} && !same_timers(\@timers, \@list) && !(grep { $_ eq $msg->{tver} } @tpast) ? 1 : 0;
+    $force = '' if $peer{instep};
+    return unless $peer{instep} && is_version($msg->{sver});
+
+    my $theirs = clean_session($msg->{session}) or return;
+    my $age = $msg->{age};
+    $age = undef if ref $age || (defined $age && $age !~ /\A\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\z/);
+    my $take;
+    if (defined $session{ver} && $session{ver} eq $msg->{sver}) {
+        # Same clicks: the Mac with the lower id keeps the time, and the other follows it
+        return unless $msg->{node} lt $link{node};
+        my $mine = session_now()->{run};
+        return unless grep { $theirs->{run}{$_}{r} && $mine->{$_} && abs($mine->{$_}{e} - $theirs->{run}{$_}{e}) > 0.08 } keys %{ $theirs->{run} };
+        $session{adj}++;
+        $take = 1;
+    } elsif (!defined $session{ver}) {
+        $take = 1;
+    } else {
+        my $my_age = defined $session{changed_at} ? mono() - $session{changed_at} : undef;
+        if (defined $age && defined $my_age && abs($age - $my_age) > 0.25) { $take = $age < $my_age; }
+        elsif (defined $age != defined $my_age) { $take = defined $age; }
+        else { $take = version_cmp($msg->{sver}, $session{ver}) > 0; }   # clicked at the same moment
+    }
+    return unless $take;
+    set_live(ref($msg->{live}) eq 'HASH' ? $msg->{live} : {});
+    @session{qw(ver state changed_at)} = ($msg->{sver}, $theirs, defined $age ? mono() - $age : undef);
+}
+
+sub link_status {
+    my $now = mono();
+    my $st = $peer{status};
+    my $up = $link{on} && $st->{connected} && $now - $peer{app_seen} < 3 && $peer{msg} && $now - $peer{seen} < 4;
+    my $text = sub { my ($v) = @_; return defined $v && !ref $v ? substr("$v", 0, 200) : ''; };
+    return { available => ($now - $peer{app_seen} < 3 && $peer{app_seen} ? JSON::PP::true : JSON::PP::false),
+             on => ($link{on} ? JSON::PP::true : JSON::PP::false), code => $link{code},
+             searching => ($st->{searching} ? JSON::PP::true : JSON::PP::false), gave_up => ($st->{gave_up} ? JSON::PP::true : JSON::PP::false),
+             address => clean_host($st->{address}), host => $link{host},
+             last => ($link{last} ? { name => $link{last}{name}, same => ($link{last}{code} eq $link{code} ? JSON::PP::true : JSON::PP::false) } : undef),
+             near => ($st->{connected} && $now - $peer{app_seen} < 3 && $now - $peer{near} < 4 ? JSON::PP::true : JSON::PP::false),
+             other_off => ($st->{connected} && $now - $peer{idle} < 4 ? JSON::PP::true : JSON::PP::false),
+             connected => ($up ? JSON::PP::true : JSON::PP::false),
+             name => $text->($st->{name}) || ($link{last} && (!$link{on} || $link{last}{code} eq $link{code}) ? $link{last}{name} : ''), wired => ($st->{wired} ? JSON::PP::true : JSON::PP::false), problem => $text->($st->{problem}),
+             live => (standby() ? JSON::PP::false : JSON::PP::true),
+             other_live => ($up && $peer{msg}{may_change} ? JSON::PP::true : JSON::PP::false),
+             other_screen => ($up ? clean_name($peer{msg}{screen}) : ''),
+             differ => ($up && $peer{differ} ? JSON::PP::true : JSON::PP::false),
+             mine => scalar(@timers), theirs => ($up ? scalar @{ $peer{msg}{timers} } : 0) };
+}
+
+sub link_action {
+    my ($what, $body) = @_;
+    if ($what eq 'exchange') {   # from ProPre2.0.app, many times a second
+        ($peer{app_seen}, $peer{status}) = (mono(), ref($body->{status}) eq 'HASH' ? $body->{status} : {});
+        my $msg = ref($body->{message}) eq 'HASH' ? $body->{message} : undef;
+        if ($msg) {
+            $peer{near} = mono();
+            $peer{idle} = $msg->{idle} ? mono() : 0;
+            ($peer{seen}, $peer{msg}) = (0, undef) if $msg->{idle};
+            # Somebody pressed "Pair again" on the other Mac. Its message can only get here with the code of the last pairing.
+            if (is_invite($msg->{invite}) && $msg->{invite} ne $link{invite_done}) {
+                $link{invite_done} = $msg->{invite};
+                if (!$link{on} && $link{last}) { @link{qw(code on live)} = ($link{last}{code}, 1, ($msg->{may_change} ? 0 : 1)); }
+                save_link();
+            }
+        }
+        if ($link{on} && $msg && ref($msg->{timers}) eq 'ARRAY') {
+            ($peer{seen}, $peer{msg}) = (mono(), $msg);
+            my $name = clean_name($peer{status}{name});
+            if (length $name && (!$link{last} || $link{last}{code} ne $link{code} || $link{last}{name} ne $name)) {
+                $link{last} = { code => $link{code}, name => $name, live => $link{live} };
+                save_link();
+            }
+            take_message($msg);
+        }
+        my $key = link_key();
+        # Unlinked, but paired before: keep in touch with that Mac without sharing anything, so one click there or here is enough
+        my $idle = !$link{on} && $link{last};
+        return json_reply(200, { on => ($link{on} || $idle ? JSON::PP::true : JSON::PP::false), code => ($idle ? $link{last}{code} : $link{code}),
+                                 node => $link{node}, key => $key, attempt => $attempt, host => $link{host},
+                                 ($body->{beat} || ($body->{key} || '') ne $key
+                                    ? (message => ($link{on} ? link_message() : { idle => 1, node => $link{node} })) : ()) });
+    }
+    if ($what eq 'live') {
+        $link{live} = $body->{on} ? 1 : 0;
+        save_link();
+        return json_reply(200, link_status());
+    }
+    # Search again, or connect to an IP address when searching does not find the other Mac
+    if ($what eq 'retry') {
+        return err(400, 'Link is off.') unless $link{on};
+        if (exists $body->{host}) {
+            my $host = clean_host($body->{host});
+            return err(400, 'That is not an IP address. It looks like 192.168.1.20.') unless length $host;
+            return err(400, 'That is the address of this Mac. Type the address of the other one.') if $host eq clean_host($peer{status}{address});
+            $link{host} = $host;
+            save_link();
+        }
+        $attempt++;
+        $peer{status} = { %{ $peer{status} }, gave_up => 0, searching => 1 };   # until the app says how it is going
+        return json_reply(200, link_status());
+    }
+    # The Mac that makes the code starts live, and the one that joins starts on standby
+    if ($what eq 'start') { @link{qw(code on live)} = (new_code(), 1, 1); @link{qw(invite host)} = ('', ''); }
+    elsif ($what eq 'join') {
+        my $code = clean_code($body->{code});
+        return err(400, 'That is not a Link code. It has 8 letters and numbers.') unless length $code;
+        @link{qw(code on live)} = ($code, 1, 0);
+        @link{qw(invite host)} = ('', '');
+    }
+    elsif ($what eq 'leave') {
+        $link{last}{live} = $link{live} if $link{last} && $link{last}{code} eq $link{code};   # the same role next time
+        @link{qw(code on live invite)} = ('', 0, 1, '');
+    }
+    elsif ($what eq 'again') {
+        return err(400, 'No Mac was paired before. Make a Link code first.') unless $link{last};
+        @link{qw(code on live)} = ($link{last}{code}, 1, $link{last}{live}) unless $link{on} && $link{code} eq $link{last}{code};
+        $link{invite} = substr(md5_hex(random_bytes()), 0, 16);
+        $attempt++;
+        $peer{status} = { %{ $peer{status} }, gave_up => 0 };
+    }
+    elsif ($what eq 'forget') { @link{qw(last host)} = (undef, ''); }
+    elsif ($what eq 'send' || $what eq 'fetch') {
+        return err(400, 'The other Mac is not connected') unless link_status()->{connected};
+        return err(400, 'This Mac is on standby. Press the green button to go live first.') if $what eq 'send' && standby();
+        if ($what eq 'send') { $force = new_version(); }
+        else { take_message($peer{msg}, 1); }
+        return json_reply(200, link_status());
+    }
+    else { return err(404, 'Not found'); }
+    @peer{qw(seen msg differ instep)} = (0, undef, 0, 0);
+    $force = '';
+    save_link();
+    return json_reply(200, link_status());
+}
+
 sub parse_body {
     my ($raw) = @_;
     $raw = '{}' unless defined $raw && length $raw;
@@ -286,28 +791,69 @@ sub route {
             return json_reply(200, [ map { out($_) } @timers ]);
         }
         if ($path eq '/api/live') {
-            my $elapsed = $live{elapsed} + ($live{isRunning} ? Time::HiRes::time() - $live{stamp} : 0);
-            return json_reply(200, { timer => $live{timer}, elapsed => 0 + $elapsed,
-                                     isRunning => ($live{isRunning} ? JSON::PP::true : JSON::PP::false),
-                                     inset => out_node($live{inset}, Time::HiRes::time()) });
+            return json_reply(200, live_now());
+        }
+        if ($path eq '/api/output') {
+            return forbid() unless $local;
+            return output_reply();
         }
         return serve_static($path, $local);
     }
 
     return forbid() unless $local;
+    return err(403, 'This Mac is on standby. Press the green button to go live first.') if standby() && $path =~ m{^/api/timers};
 
     if ($method eq 'POST') {
         my $body = parse_body($rawbody) or return err(400, 'Invalid JSON');
 
         if ($path eq '/api/live') {
-            my $t = $body->{timer};
-            $t = undef unless ref($t) eq 'HASH' && %$t;
-            my $el = $body->{elapsed};
-            $el = (defined $el && !ref $el && $el =~ /^\s*-?[\d.]+(?:[eE][+-]?\d+)?\s*$/) ? 0 + $el : 0;
-            # The small timers inside the shown timer share the same time stamp
-            %live = (timer => $t, elapsed => $el, isRunning => ($body->{isRunning} ? 1 : 0),
-                     stamp => Time::HiRes::time(), inset => norm_node($body->{inset}));
+            if (exists $body->{session}) {
+                # From a dashboard. If something newer is here already, the dashboard gets that instead.
+                my $clean = clean_session($body->{session}) or return err(400, 'Invalid session');
+                my $have = $session{ver};
+                return session_reply({}) if standby() && $body->{changed};
+                return session_reply($body) if defined $have && ($body->{session_key} || '') !~ m{\A\Q$have\E/};
+                if ($body->{changed} || !defined $have) {
+                    set_live($body);
+                    # A dashboard that has just opened did not click anything, so it must not win over the other Mac
+                    @session{qw(ver state changed_at)} = (new_version(), $clean, $body->{changed} ? mono() : undef);
+                }
+                return json_reply(200, { session_key => session_key(), taken => JSON::PP::true });
+            }
+            set_live($body);
             return json_reply(200, { success => JSON::PP::true });
+        }
+        return session_reply($body) if $path eq '/api/session';
+        return link_action($1, $body) if $path =~ m{^/api/link/([a-z]+)$};
+        if ($path eq '/api/output/status') {   # from the output window, twice a second
+            ($output_status, $output_seen) = ($body, mono());
+            my $use = output_now();
+            return json_reply(200, { %$use, identify => 0 + $identify,
+                                     test => ($test_ends > $output_seen ? JSON::PP::true : JSON::PP::false) });
+        }
+        if ($path eq '/api/output/try') {
+            my $clean = clean_output($body->{screen}, $body->{modes}) or return err(400, 'Invalid output settings');
+            ($trial, $trial_ends) = ($clean, mono() + $TRIAL_SECONDS);
+            return output_reply();
+        }
+        if ($path eq '/api/output/keep') {
+            output_now();
+            return err(400, 'Too late: the old settings are already back') unless $trial;
+            %output = %$trial;
+            $trial = undef;
+            save_output();
+            return output_reply();
+        }
+        if ($path eq '/api/output/undo')     { $trial = undef; return output_reply(); }
+        if ($path eq '/api/output/identify') { $identify++; return output_reply(); }
+        if ($path eq '/api/output/test') {
+            $test_ends = $body->{on} ? mono() + $TEST_SECONDS : 0;
+            return output_reply();
+        }
+        if ($path eq '/api/timers/import') {
+            my $problem = import_timers($body->{timers}, $body->{replace});
+            return err(400, $problem) if defined $problem;
+            return json_reply(200, { timers => [ map { out($_) } @timers ] });
         }
         return err(404, 'Not found') unless $path eq '/api/timers';
 
@@ -315,6 +861,8 @@ sub route {
         return err(400, 'Timer name is required')
             if !defined $name || ref $name || $name =~ /^\s*$/;
         $name =~ s/^\s+|\s+$//g;
+
+        my $title = exists $body->{title} ? clean_text($body->{title}) : $name;
 
         my $type = $body->{type}; $type = 'countdown' if !defined $type || (!ref $type && $type eq '');
         return err(400, 'Type must be one of: ' . join(', ', @TYPES)) unless in_list($type, @TYPES);
@@ -340,7 +888,7 @@ sub route {
 
         my $text = clean_text($body->{text});
         return err(400, 'Text is required for a text slide') if $type eq 'text' && $text eq '';
-        return err(400, 'Text must be 60 characters or fewer') if length($text) > 60;
+        return err(400, 'Text must be 300 characters or fewer') if length($text) > 300;
 
         my ($inset, $inset_err) = check_inset($body->{inset_id}, undef);
         return err(400, $inset_err) if defined $inset_err;
@@ -351,11 +899,16 @@ sub route {
         $inset_size = 'small' if !defined $inset_size || (!ref $inset_size && $inset_size eq '');
         return err(400, 'Small timer size must be one of: ' . join(', ', @INSET_SIZES)) unless in_list($inset_size, @INSET_SIZES);
 
+        my ($highlight, $group) = (clean_text($body->{highlight}), clean_text($body->{group_name}));
+        return err(400, 'Highlight must be one of: ' . join(', ', @HIGHLIGHTS)) if $highlight ne '' && !in_list($highlight, @HIGHLIGHTS);
+        return err(400, 'Group name must be 30 characters or fewer') if length($group) > 30;
+
         my $stamp = now_stamp();
-        my $t = { id => $next_id++, name => $name, duration_seconds => $duration, type => $type,
+        my $t = { id => $next_id++, name => $name, title => $title, duration_seconds => $duration, type => $type,
                   position => $position, size => $size, colour => $colour, show_title => $show_title,
-                  show_current_time => $show_time, text => $text, inset_id => $inset,
+                  show_current_time => $show_time, count_over => ($body->{count_over} ? 1 : 0), text => $text, inset_id => $inset,
                   inset_position => $inset_pos, inset_size => $inset_size,
+                  highlight => $highlight, group_name => $group,
                   created_at => $stamp, updated_at => $stamp };
         push @timers, $t;
         save();
@@ -376,6 +929,7 @@ sub route {
             $name =~ s/^\s+|\s+$//g;
             $set{name} = $name;
         }
+        $set{title} = clean_text($body->{title}) if exists $body->{title};
         if (exists $body->{type}) {
             my $type = $body->{type};
             return err(400, 'Type must be one of: ' . join(', ', @TYPES)) unless in_list($type, @TYPES);
@@ -407,6 +961,7 @@ sub route {
         if (exists $body->{show_title}) {
             $set{show_title} = $body->{show_title} ? 1 : 0;
         }
+        $set{count_over} = $body->{count_over} ? 1 : 0 if exists $body->{count_over};
         if (exists $body->{show_current_time}) {
             $set{show_current_time} = $body->{show_current_time} ? 1 : 0;
         }
@@ -414,7 +969,7 @@ sub route {
         my $new_type = exists $set{type} ? $set{type} : $t->{type};
         my $new_text = exists $set{text} ? $set{text} : $t->{text};
         return err(400, 'Text is required for a text slide') if $new_type eq 'text' && $new_text eq '';
-        return err(400, 'Text must be 60 characters or fewer') if length($new_text) > 60;
+        return err(400, 'Text must be 300 characters or fewer') if length($new_text) > 300;
         if (exists $body->{inset_id}) {
             my ($inset, $inset_err) = check_inset($body->{inset_id}, $t->{id});
             return err(400, $inset_err) if defined $inset_err;
@@ -429,6 +984,16 @@ sub route {
             return err(400, 'Small timer size must be one of: ' . join(', ', @INSET_SIZES))
                 unless in_list($body->{inset_size}, @INSET_SIZES);
             $set{inset_size} = $body->{inset_size};
+        }
+        if (exists $body->{highlight}) {
+            my $v = clean_text($body->{highlight});
+            return err(400, 'Highlight must be one of: ' . join(', ', @HIGHLIGHTS)) if $v ne '' && !in_list($v, @HIGHLIGHTS);
+            $set{highlight} = $v;
+        }
+        if (exists $body->{group_name}) {
+            my $v = clean_text($body->{group_name});
+            return err(400, 'Group name must be 30 characters or fewer') if length($v) > 30;
+            $set{group_name} = $v;
         }
         return err(400, 'No fields to update') unless %set;
 
@@ -468,12 +1033,12 @@ sub close_client {
 sub write_all {
     my ($fh, $data) = @_;
     my $off = 0;
-    my $deadline = Time::HiRes::time() + 5;
+    my $deadline = mono() + 5;
     while ($off < length $data) {
         my $n = syswrite($fh, $data, 65536, $off);
         if (defined $n) { $off += $n; next; }
         if ($!{EAGAIN} || $!{EWOULDBLOCK} || $!{EINTR}) {
-            last if Time::HiRes::time() > $deadline;
+            last if mono() > $deadline;
             IO::Select->new($fh)->can_write(0.5);
             next;
         }
@@ -529,7 +1094,9 @@ sub process {
 sub run {
     $SIG{PIPE} = 'IGNORE';
     $| = 1;
+    load_link();
     load_timers();
+    load_output() if -f $OUTPUT_DATA;
     $listen = IO::Socket::INET->new(LocalAddr => $HOST, LocalPort => $PORT, Proto => 'tcp',
                                     Listen => 128, ReuseAddr => 1)
         or die "Cannot listen on port $PORT: $!\n";
@@ -538,13 +1105,15 @@ sub run {
     print 'Second screens can open http://' . local_hostname() . ":$PORT/output.html\n" if $HOST ne '127.0.0.1';
 
     while (1) {
+        # Started by ProPre2.0.app: stop if the app is gone, even if it crashed
+        exit 0 if $ENV{PROPRE_PARENT} && getppid() != $ENV{PROPRE_PARENT};
         for my $fh ($sel->can_read(1)) {
             if (fileno($fh) == fileno($listen)) {
                 my $c = $listen->accept or next;
                 $c->blocking(0);
                 $sel->add($c);
                 $buf{fileno $c} = '';
-                $born{fileno $c} = Time::HiRes::time();
+                $born{fileno $c} = mono();
                 next;
             }
             my $n = sysread($fh, my $chunk, 65536);
@@ -560,7 +1129,7 @@ sub run {
         # drop connections that never finished sending a request
         for my $fh ($sel->handles) {
             next if fileno($fh) == fileno($listen);
-            close_client($fh) if Time::HiRes::time() - ($born{fileno $fh} || 0) > 10;
+            close_client($fh) if mono() - ($born{fileno $fh} || 0) > 10;
         }
     }
 }

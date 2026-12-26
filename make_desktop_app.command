@@ -1,38 +1,52 @@
 #!/bin/bash
-# Builds the ProPre2.0 app icon on the Desktop.
-# Run this once (double-click it). After that, open ProPre2.0 from the Desktop to start, and Quit to stop.
+# Builds ProPre2.0.app, a Mac app with everything inside it, for both Intel and Apple silicon Macs (macOS 13 or newer).
+# It is put on the Desktop. Copy it to any Mac: this folder is not needed there.
+# Give a folder to put it somewhere else:  ./make_desktop_app.command /some/folder
+# Needs Apple's command line tools on the Mac that builds it (xcode-select --install).
 cd "$(dirname "$0")" || exit 1
-PROJECT="$PWD"
-APP="$HOME/Desktop/ProPre2.0.app"
-SRC="$(mktemp -t propre-app).applescript"
+DEST="${1:-$HOME/Desktop}"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+APP="$TMP/ProPre2.0.app"
+C="$APP/Contents"
 
-sed "s|__PROJECT__|$PROJECT|" ProPre2.0.applescript > "$SRC"
-if osacompile -o "$APP" "$SRC"; then
-  echo "Created $APP"
-  # Use logo.png from this folder as the app icon (a square image, 1024 x 1024 pixels is best)
-  LOGO="$PROJECT/logo.png"
-  if [ -f "$LOGO" ]; then
-    ICONSET="$(mktemp -d -t propre-icon)/applet.iconset"
-    mkdir -p "$ICONSET"
-    for s in 16 32 128 256 512; do
-      sips -z $s $s "$LOGO" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
-      sips -z $((s * 2)) $((s * 2)) "$LOGO" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
-    done
-    # Remove the default icon data that macOS would otherwise show instead of the new icon
-    rm -f "$APP/Contents/Resources/Assets.car"
-    if iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/applet.icns"; then
-      touch "$APP"
-      echo "Logo applied from logo.png."
-    else
-      echo "Could not make the icon from logo.png. The default icon is used."
-    fi
-    rm -rf "$(dirname "$ICONSET")"
-  else
-    echo "No logo.png in this folder. The app uses the default icon."
-  fi
-  echo "Open it to start ProPre2.0. Choose Quit to stop it."
-else
-  echo "Could not create the app. See the error above."
+fail() { echo "$1"; [ -t 0 ] && read -r -p "Press Enter to close..."; exit 1; }
+
+mkdir -p "$C/MacOS" "$C/Helpers" "$C/Resources/fonts" "$C/Resources/js"
+./build_output_app.command || fail "Could not build the output window. See the error above."
+for arch in x86_64 arm64; do
+  swiftc -O -target "$arch-apple-macosx13.0" app/*.swift -o "$TMP/$arch" || fail "Could not build the app. See the error above."
+done
+lipo -create "$TMP/x86_64" "$TMP/arm64" -output "$C/MacOS/ProPre2.0" || fail "Could not join the Intel and Apple silicon versions."
+
+cp app/Info.plist "$C/Info.plist"
+cp output-app/propre-output "$C/Helpers/"
+cp server.pl index.html output.html "$C/Resources/"
+cp js/*.js "$C/Resources/js/"
+cp fonts/*.ttf "$C/Resources/fonts/"
+# The timers a new user starts with. A Mac that already has ProPre2.0 timers keeps its own.
+[ -f timers.json ] && cp timers.json "$C/Resources/"
+
+# The app icon is logo.png (1024 x 1024). It is a picture of logo.svg.
+if [ -f logo.png ]; then
+  ICONSET="$TMP/AppIcon.iconset"
+  mkdir "$ICONSET"
+  for s in 16 32 128 256 512; do
+    sips -z $s $s logo.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+    sips -z $((s * 2)) $((s * 2)) logo.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+  done
+  iconutil -c icns "$ICONSET" -o "$C/Resources/AppIcon.icns" || echo "Could not use logo.png as the icon."
 fi
-rm -f "$SRC"
-read -r -p "Press Enter to close..."
+
+xattr -cr "$APP"
+codesign --force --sign - "$C/Helpers/propre-output" && codesign --force --sign - "$APP" \
+  && codesign --verify --deep --strict "$APP" || fail "Could not sign the app."
+
+# An older ProPre2.0.app is moved to the Trash, not deleted
+if [ -e "$DEST/ProPre2.0.app" ]; then
+  mv "$DEST/ProPre2.0.app" "$HOME/.Trash/ProPre2.0 $(date +%Y-%m-%d\ %H.%M.%S).app" || fail "Could not replace the older app."
+fi
+ditto "$APP" "$DEST/ProPre2.0.app" || fail "Could not copy the app to $DEST."
+echo "Created $DEST/ProPre2.0.app"
+[ -t 0 ] && read -r -p "Press Enter to close..."
+exit 0

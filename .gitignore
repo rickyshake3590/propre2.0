@@ -1,0 +1,6 @@
+# The screen choice belongs to one computer
+output-settings.json
+output-settings.json.tmp
+link.json
+link.json.tmp
+timers-before-link-*.json
