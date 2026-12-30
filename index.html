@@ -63,7 +63,7 @@
   header .gear-btn[aria-expanded="true"] { color: var(--accent); }
 
   header .gear-btn.has-update { position: relative; }
-  header .gear-btn.has-update::after { content: ''; position: absolute; top: 1px; right: 1px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
+  header .gear-btn.has-update::after { content: ''; position: absolute; top: 1px; right: 1px; width: 10px; height: 10px; border-radius: 50%; background: var(--live); box-shadow: 0 0 0 2px var(--bg); }
 
   /* Settings: a window of its own over the dashboard, with its parts in a list on the left */
   .set-shade { position: fixed; inset: 0; z-index: 1490; background: rgba(0, 0, 0, 0.6); }
@@ -158,7 +158,7 @@
   #link-auto-row small, .update-switch small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.4; }
   .link-section { border-top: 1px solid var(--card-border); margin-top: 16px; padding-top: 14px; }
   .set-name + .link-section, .set-name + .link-section[hidden] + .link-section { border-top: 0; margin-top: 0; padding-top: 0; }   /* the first one in its tab */
-  .set-tab.has-news::after { content: ''; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--accent); }
+  .set-tab.has-news::after { content: ''; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--live); }
   .link-state { font-size: 13px; line-height: 1.4; margin-bottom: 10px; }
   .link-state.is-good, .link-chip.is-good { color: var(--run-green); }
   .link-state.is-bad, .link-chip.is-bad { color: var(--run-red); }

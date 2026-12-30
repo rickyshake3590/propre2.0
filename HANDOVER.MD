@@ -63,7 +63,7 @@ A click travels like this: dashboard (or phone) → `server.pl` → `output.html
 - Nothing installs while the app is in use.
 
 **Look and words**
-- Orange = live, and the time bar. Green = go or running. Red = careful. Grey = neutral. Yellow = Unsynced. Faded = cannot be clicked. Show a picture before you change colours.
+- Orange = live, the time bar, and the dot for an update. Green = go or running. Red = careful. Grey = neutral. Yellow = Unsynced. Faded = cannot be clicked. Show a picture before you change colours.
 - The live slide has a thick orange outline and no label. Previews are black, 16:9, with square corners.
 - Linked / Unlinked / No link, never "live / standby". "Unpair" ends a pairing. One name for one thing.
 - Short, plain words. The tour may joke. Clock in 12 hours.
