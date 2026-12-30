@@ -6,7 +6,7 @@
 //   propre-output <address of output.html> [screen name]
 //
 // Without a screen name (or if that screen is not connected) it uses the first screen that is not the laptop's.
-// If there is no other screen, it shows a normal window, and moves to the big screen when one is connected.
+// If there is no other screen, nothing is shown, and the big screen is covered as soon as one is connected.
 // The dashboard's output settings (screen, resolution, frame rate) reach it through the server: twice a second it
 // sends the connected screens to /api/output/status, and the answer holds the settings to use.
 // Built by build_output_app.command. stop_propre.command closes it by its name, propre-output.
@@ -33,6 +33,9 @@ final class OutputApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavi
     private var identifyCount: Int?
     private var nameWindows: [NSWindow] = []
     private let testPattern = TestPatternView()
+    private lazy var cover = Cover(page: url, log: { [weak self] in self?.log($0) }, closed: { [weak self] in self?.coverClosed() })
+    private var coverWanted = false      // the last answer of the server
+    private var coverLeft = false        // closed here, and the server does not know it yet
     private var pageFPS = 0
     private var asking = false
     private let session: URLSession = {
@@ -91,6 +94,7 @@ final class OutputApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavi
 
     private func outputScreen() -> NSScreen? {
         let screens = NSScreen.screens
+        if ProcessInfo.processInfo.environment["PROPRE_TEST_ONE_SCREEN"] != nil { return nil }   // tests: as if nothing is plugged in
         if !chosenScreen.isEmpty, let match = screens.first(where: { $0.uuid == chosenScreen }) { return match }
         if !wantedScreen.isEmpty, let match = screens.first(where: { $0.localizedName == wantedScreen }) {
             return match
@@ -104,6 +108,8 @@ final class OutputApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavi
 
     @objc private func placeWindow() {
         if let screen = outputScreen() {
+            window.alphaValue = 1
+            window.ignoresMouseEvents = false
             window.styleMask = .borderless
             window.level = .screenSaver   // above the menu bar and the Dock
             window.hasShadow = false
@@ -112,17 +118,52 @@ final class OutputApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavi
                 window.setFrame(screen.frame, display: true)
                 log("Output covers \"\(screen.localizedName)\" at \(window.frame)")
             }
-        } else if !window.styleMask.contains(.titled) || !window.isVisible {
+        } else if window.alphaValue != 0 {
+            // Clear, not closed: a window over the dashboard would be in the way, and closing it would end the output.
+            // The page in it stays awake, so the big screen is right at once when the cable goes in.
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
             window.level = .normal
-            window.collectionBehavior = []
-            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-            window.hasShadow = true
-            window.setContentSize(NSSize(width: 960, height: 540))
-            window.center()
-            log("No other screen is connected. Output is in a normal window until one is.")
+            window.setFrame(NSRect(x: 0, y: 0, width: 960, height: 540), display: true)
+            log("No other screen is connected. Nothing is shown until one is.")
         }
         // Shown without taking the keyboard away from the dashboard
         window.orderFrontRegardless()
+        if cover.isOn { cover.place(on: dashboardScreen()) }
+    }
+
+    // MARK: Mirror: the same picture on this Mac's own screen as well (Cover.swift)
+
+    /// The screen the dashboard is on, and never the one that is the big screen already
+    private func dashboardScreen() -> NSScreen? {
+        let free = NSScreen.screens.filter { $0 != outputScreen() }
+        guard let parent = parent, free.count > 1,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return free.first }
+        let frames = list.filter { $0[kCGWindowOwnerPID as String] as? Int32 == parent && $0[kCGWindowLayer as String] as? Int == 0 }
+            .compactMap { ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }
+        guard let big = frames.max(by: { $0.width * $0.height < $1.width * $1.height }) else { return free.first }
+        func shared(_ s: NSScreen) -> CGFloat { let r = CGDisplayBounds(s.displayID).intersection(big); return r.isNull ? 0 : r.width * r.height }
+        return free.max { shared($0) < shared($1) }
+    }
+
+    private func showCover(_ on: Bool) {
+        if on, let screen = dashboardScreen() { cover.show(on: screen) } else { cover.hide() }
+        placeWindow()
+    }
+
+    /// The X was pressed. The screen is free at once, also when the server does not answer; it is told until it knows.
+    private func coverClosed() {
+        coverLeft = true
+        placeWindow()
+        tellClosed()
+    }
+    private func tellClosed() {
+        guard let address = URL(string: "/api/output/cover", relativeTo: url) else { return }
+        var request = URLRequest(url: address)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data("{\"on\":false}".utf8)
+        session.dataTask(with: request).resume()
     }
 
     // MARK: Settings from the dashboard
@@ -150,6 +191,7 @@ final class OutputApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavi
             "output": output?.uuid ?? "",
             "mirrored": output == nil && mirrored(),
             "fps": pageFPS,
+            "cover": cover.isOn,
             "error": modes.error,
         ]
     }
@@ -177,6 +219,11 @@ final class OutputApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavi
     }
 
     private func use(_ wanted: [String: Any]) {
+        coverWanted = wanted["cover"] as? Bool ?? false
+        if !coverWanted { coverLeft = false } else if coverLeft { tellClosed() }
+        let show = coverWanted && !coverLeft
+        if show != cover.isOn { showCover(show) }
+
         let screen = wanted["screen"] as? String ?? ""
         if screen != chosenScreen {
             chosenScreen = screen
@@ -251,7 +298,11 @@ final class OutputApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavi
     }
 
     private func log(_ message: String) {
-        FileHandle.standardError.write(Data((message + "\n").utf8))
+        let time = DateFormatter()
+        time.locale = Locale(identifier: "en_US_POSIX")
+        time.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        let level = message.hasPrefix("Could not") || message.hasPrefix("The page stopped") ? "ERROR" : "INFO "
+        FileHandle.standardError.write(Data("\(time.string(from: Date()))  \(level)  output     \(message)\n".utf8))
     }
 }
 

@@ -27,6 +27,8 @@
   }
 
   function check(data) {
+    QuitCheck.setUnsaved(data.unsaved);
+    Cover.take(!!data.cover);
     const status = data.running && data.status;
     missing = status ? 0 : missing + 1;
     if (!status && missing < 5) return;
@@ -39,10 +41,14 @@
       lastName = name;
     }
     mine = name;
+    if (status) Cover.screens(name || lastName || (status.mirrored ? 'mirrored by macOS' : ''));
     if (!status) show('is-lost', 'The big screen output is not running. Choose Output > Restart Output Window in the menu bar.');
+    else if (!name && !lastName && data.cover) show('', '');   // this Mac is the screen itself
     else if (!name && status.mirrored) show('is-lost', 'The big screen is only mirroring this Mac. In System Settings > Displays, change it to Extended display.');
     else if (!name && lastName) show('is-lost', `Big screen disconnected: ${lastName}. Check the HDMI cable. Timers keep running.`);
-    else if (!name) show('is-none', 'No big screen connected. Plug in the HDMI cable.');
+    else if (data.unsaved) show('is-lost', 'Changes to your slides are not being saved. The disk may be full: make some room, and they save by themselves.');
+    else if (!name && Cover.ready()) show('is-none', 'No big screen. This Mac becomes the screen when you show a slide. Esc or X to exit.');
+    else if (!name) show('is-none', 'No big screen connected. Plug in the HDMI cable, or choose Mirror in Settings to use this Mac.');
     else if (chosen && now.id !== chosen) show('is-lost', `The screen you chose is not connected. Showing on ${name} instead.`);
     else if (otherLost) show('is-lost', otherLost);
     else show('', '');

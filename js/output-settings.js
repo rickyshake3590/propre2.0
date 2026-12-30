@@ -33,7 +33,7 @@
 
   // Resolution and frame rate belong to a screen. On Automatic, that is the screen the output is on now.
   function targetScreen() {
-    const id = screenSel.value || (data.settings.screen ? '' : data.status.output);
+    const id = screenSel.value || (data.settings.screen || !data.status ? '' : data.status.output);
     return screens().find(s => s.id === id) || null;
   }
 
@@ -75,8 +75,8 @@
     const trial = data.trial !== null;
     const now = on && screens().find(s => s.id === data.status.output);
 
-    $('out-state').textContent = !on ? 'Not running' : (now ? 'Full screen on ' + now.name : data.status.mirrored ? 'In a window (the big screen is mirroring this Mac)' : 'In a window (no other screen connected)');
-    $('out-state').className = now ? 'is-good' : 'is-bad';
+    $('out-state').textContent = !on ? 'Not running' : (now ? 'Full screen on ' + now.name + (data.cover ? ' and this Mac' : '') : data.cover ? 'Full screen on this Mac' : data.status.mirrored ? 'Not showing (macOS is mirroring this Mac on the big screen)' : 'Not showing (no other screen connected)');
+    $('out-state').className = now || data.cover ? 'is-good' : 'is-bad';
     $('out-mode').textContent = now ? modeText(now.mode) : '–';
     $('out-fps').textContent = on ? data.status.fps + ' frames a second' : '–';
 
@@ -133,6 +133,13 @@
 
   screenSel.addEventListener('change', () => {
     const target = targetScreen();
+    // This Mac's own screen: the dashboard is on it, so that is Mirror, with a way back
+    if (screenSel.value && target && target.main && (target.builtin || screens().length === 1)) {
+      panel.dataset.signature = '';
+      fillFromSettings();
+      Cover.set(true);
+      return;
+    }
     const m = split(target && data.settings.modes[target.id]);
     fillSizes(m.size, m.rate);
     // The output covers the chosen screen straight away. The screen with the menu bar would be covered as well, with
@@ -168,6 +175,11 @@
   function toggle(open) {
     if (open === !panel.hidden) return;
     panel.hidden = !open;
+    $('set-shade').hidden = !open;
+    document.body.classList.toggle('in-settings', open);
+    // Behind the window nothing can be pressed by accident
+    document.querySelectorAll('header, .app-layout').forEach(el => { el.inert = open; });
+    if (open) $(TABS.map(n => 'set-tab-' + n).find(id => $(id).getAttribute('aria-selected') === 'true')).focus({ focusVisible: false });
     gear.setAttribute('aria-expanded', String(open));
     clearInterval(poller);
     if (open) {
@@ -181,10 +193,50 @@
       gear.focus();
     }
   }
-  gear.addEventListener('click', () => toggle(panel.hidden));
+  // The tabs. The last one used stays chosen until the app is closed.
+  const TABS = ['screen', 'templates', 'keys', 'files', 'link', 'phone', 'help', 'logs'];
+  function showPart(name) {
+    TABS.forEach(n => {
+      const tab = $('set-tab-' + n);
+      tab.setAttribute('aria-selected', String(n === name));
+      tab.tabIndex = n === name ? 0 : -1;
+      $('set-' + n).hidden = n !== name;
+    });
+    document.querySelector('.set-body').scrollTop = 0;
+  }
+  TABS.forEach(n => {
+    $('set-tab-' + n).addEventListener('click', () => showPart(n));
+    $('set-tab-' + n).addEventListener('keydown', e => {
+      const by = { ArrowDown: 1, ArrowUp: -1, ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (!by) return;
+      e.preventDefault();
+      const seen = TABS.filter(x => !$('set-tab-' + x).hidden);
+      const next = seen[(seen.indexOf(n) + by + seen.length) % seen.length];
+      showPart(next);
+      $('set-tab-' + next).focus();
+    });
+  });
+  // For the buttons elsewhere that lead to one part of the settings
+  window.SettingsPanel = {
+    showPart,
+    close: () => toggle(false),
+    openAt(section) {
+      toggle(true);
+      const pane = section && $(section).closest('.set-pane');
+      if (!pane) return;
+      showPart(pane.id.slice(4));
+      $(section).scrollIntoView({ block: 'nearest' });
+    }
+  };
+
+  gear.addEventListener('click', () => {
+    if (panel.hidden && !$('out-confirm').hidden) showPart('screen');   // "Does the big screen look right?" is waiting
+    toggle(panel.hidden);
+  });
   $('out-close').addEventListener('click', () => toggle(false));
+  $('set-shade').addEventListener('click', () => toggle(false));
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && !panel.hidden && $('app-modal').style.display === 'none') toggle(false);
+    if (e.key === 'Escape' && !panel.hidden && $('app-modal').style.display === 'none' && !document.querySelector('dialog[open]')) toggle(false);
   });
 
   // No gear without the server: a web page on its own cannot see the screens

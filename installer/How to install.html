@@ -1,22 +1,24 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>How to install ProPre2.0</title>
 <style>
-  body { max-width: 620px; margin: 48px auto; padding: 0 24px; font: 17px/1.55 -apple-system, sans-serif; color: #eaeaea; background: #131416; }
-  h1 { font-size: 30px; letter-spacing: -0.02em; } h2 { margin-top: 36px; font-size: 20px; }
-  li { margin: 10px 0; } b { color: #ffb224; font-weight: 600; } p { color: #b4b8bf; }
+  * { box-sizing: border-box; } body { max-width: 680px; margin: 0 auto; padding: 56px 24px 72px; font: 17px/1.55 -apple-system, sans-serif; color: #eaeaea; background: #131416; }
+  header { display: flex; align-items: center; gap: 20px; margin-bottom: 36px; } header img { width: 92px; height: 92px; margin: -8px; } h1 { margin: 0; font-size: 32px; line-height: 1.15; letter-spacing: -0.02em; } header p { margin: 4px 0 0; }
+  h2 { margin: 44px 0 10px; font-size: 20px; } p { color: #b4b8bf; margin: 0 0 12px; } b { color: #ffb224; font-weight: 600; }
+  ol { list-style: none; margin: 0; padding: 0; counter-reset: n; } li { counter-increment: n; position: relative; padding: 16px 18px 16px 62px; margin-bottom: 10px; background: #1f2125; border-radius: 12px; }
+  li::before { content: counter(n); position: absolute; left: 18px; top: 15px; width: 28px; height: 28px; border-radius: 50%; background: #ffb224; color: #1c1503; font-weight: 700; font-size: 15px; line-height: 28px; text-align: center; }
+  li small { display: block; font-size: 15px; color: #a4a9b2; }
 </style></head><body>
-<h1>How to install ProPre2.0</h1>
-<p>For macOS 13 or newer. Do these steps on each Mac.</p>
+<header><img src="ICON" alt=""><div><h1>How to install ProPre2.0</h1><p>Version VERSION, for macOS 13 or newer. Do this on each Mac.</p></div></header>
 <ol>
-  <li>Double-click <b>Install ProPre2.0.pkg</b>.</li>
-  <li>If macOS says it could not check the file, press <b>Done</b>. Do not move it to the Trash.</li>
-  <li>Open <b>System Settings</b>, then <b>Privacy &amp; Security</b>. Scroll down to Security.</li>
+  <li>Double-click <b>Install ProPre2.0</b>.</li>
+  <li>If macOS says it could not check the file, press <b>Done</b>.<small>Do not move it to the Trash.</small></li>
+  <li>Open <b>System Settings</b>, then <b>Privacy &amp; Security</b>, and scroll down to Security.</li>
   <li>Next to “Install ProPre2.0.pkg”, press <b>Open Anyway</b> and confirm.</li>
-  <li>Follow the installer. It asks for this Mac’s password.</li>
-  <li>Open <b>ProPre2.0</b> from Applications. A short guide does the rest.</li>
+  <li>Follow the installer.<small>It asks for this Mac’s password.</small></li>
+  <li>Open <b>ProPre2.0</b> from Applications.<small>A short guide does the rest.</small></li>
 </ol>
 <h2>Why does macOS warn me?</h2>
 <p>Apple only skips this warning for apps from paid Apple developer accounts. ProPre2.0 does not have one. Only continue if you got this file from someone you trust.</p>
 <h2>Moving your timers from another Mac</h2>
-<p>On the old Mac, open the gear and press Export timers. Copy that file to the new Mac and import it in the guide.</p>
+<p>On the old Mac, choose <b>File</b>, then <b>Export Slides</b>. Copy that file to the new Mac and double-click it there.</p>
 </body></html>

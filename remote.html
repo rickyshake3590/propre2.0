@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="ProPre2.0">
+<meta name="theme-color" content="#111214">
+<link rel="apple-touch-icon" href="phone-icon.png">
+<link rel="icon" type="image/png" href="phone-icon.png">
+<meta name="referrer" content="no-referrer">
+<title>ProPre2.0 Remote</title>
+<style>
+  @font-face { font-family: 'Big Noodle Tilting'; src: url('fonts/big_noodle_titling.ttf') format('truetype'); font-display: swap; }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  /* The same colours as the dashboard */
+  :root { --bg: #111214; --panel: #1e2024; --line: rgba(255, 255, 255, 0.13); --raised: #2b2e34; --text: #f2f3f5; --dim: #a3a8b2; --accent: #e8eaee; --live: #ffb224; --green: #45d483; --tabs: calc(56px + env(safe-area-inset-bottom));
+    color-scheme: dark; font: 16px/1.35 -apple-system, BlinkMacSystemFont, 'SF Pro Text', Roboto, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  body { min-height: 100vh; min-height: 100dvh; background: var(--bg); color: var(--text); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overscroll-behavior: none;
+    padding: 0 max(12px, env(safe-area-inset-right)) calc(20px + var(--tabs)) max(12px, env(safe-area-inset-left)); }
+  input, textarea { user-select: text; -webkit-user-select: text; }
+  button { font: inherit; color: inherit; border: 0; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+  [hidden] { display: none !important; }
+
+  /* Stays in view while the slides scroll */
+  .top { position: sticky; top: 0; z-index: 2; margin: 0 -12px; padding: calc(10px + env(safe-area-inset-top)) 12px 12px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 14px; color: var(--dim); }
+  .bar b { margin-right: auto; font-weight: 650; color: var(--text); }
+  .bar i { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+  .is-lost .bar i { background: #ff6b61; }
+  /* Always in the same place, away from the slides. Faded when there is nothing to take back. */
+  #undo { position: relative; display: flex; align-items: center; gap: 6px; height: 34px; margin: -4px 0 -4px 6px; padding: 0 12px 0 10px; border-radius: 9px; font-size: 15px; font-weight: 650; color: var(--text); background: var(--raised); }
+  #undo::after { content: ''; position: absolute; inset: -7px -8px; }
+  #undo svg { width: 17px; height: 17px; }
+  #undo:disabled { opacity: 0.35; }
+  #undo:not(:disabled):active { filter: brightness(1.3); }
+  .notice { margin-bottom: 10px; padding: 10px 12px; font-size: 15px; font-weight: 600; background: #b45309; }
+  .notice.is-bad { background: #b91c1c; }
+  .screen { position: relative; aspect-ratio: 16 / 9; max-height: 34vh; margin: 0 auto; background: #000; outline: 1px solid #50545d; overflow: hidden; }
+  .screen iframe { display: block; width: 100%; height: 100%; border: 0; pointer-events: none; }
+  .screen p { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; text-align: center; color: var(--dim); }
+
+  /* Lies over the picture, so the buttons never move under a finger */
+  #hint { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 12px; font-size: 15px; font-weight: 600; text-align: center; background: #b45309; }
+  .control { margin-top: 10px; }
+  .control-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; margin-bottom: 6px; font-size: 14px; color: var(--dim); }
+  .control-name b { color: var(--text); font-weight: 600; }
+  .when-col { display: grid; gap: 10px; }
+  .buttons, .ask-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .buttons button, .ask-row button, .when-col button { position: relative; min-height: 56px; border-radius: 10px; font-size: 18px; font-weight: 700; background: var(--raised); overflow: hidden; }
+  .buttons .go, .ask-row .yes, .when-col .yes { background: #15803d; color: #fff; }
+  .buttons .go.is-running { background: var(--raised); color: var(--text); }
+  .buttons button:active { filter: brightness(1.2); }
+  .hold span { position: relative; z-index: 1; display: block; }
+  .hold small { display: block; font-size: 12px; font-weight: 500; color: var(--dim); }
+  .hold::before { content: ''; position: absolute; inset: 0; background: #b45309; transform: scaleX(0); transform-origin: left; }
+  .hold.is-held::before { transform: scaleX(1); transition: transform 1s linear; }
+  .hold.is-held small { color: #fff; }
+
+  /* The service tabs. They only choose which slides are listed here. */
+  #services { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; }
+  #services button { display: flex; align-items: center; gap: 8px; max-width: 100%; min-height: 44px; padding: 0 16px; border-radius: 10px; font-size: 16px; font-weight: 650; color: var(--dim); background: #1f2125; }
+  #services span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #services [class*="hl-"] { color: #dfe1e6; background: color-mix(in srgb, var(--hl) 38%, #1f2125); }
+  #services .is-open { color: var(--text); background: #42464f; }
+  #services .is-open[class*="hl-"] { color: #fff; background: var(--hl); }
+  .group[class*="hl-"] { border: 2px solid var(--hl); padding: 9px; }
+  #services .has-live { box-shadow: 0 0 0 3px var(--live); }
+  #services .is-running::before { content: ''; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--green); }
+  #ask, #when { margin: auto; max-width: min(420px, calc(100vw - 32px)); padding: 20px; color: var(--text); background: #1f2125; border: 1px solid var(--line); border-radius: 14px; }
+  #ask::backdrop, #when::backdrop { background: rgba(0, 0, 0, 0.65); }
+  #ask p, #when p { margin-bottom: 18px; font-size: 17px; line-height: 1.45; }
+
+  h2 { margin: 16px 0 8px; font-size: 15px; font-weight: 650; }
+  .slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; align-items: start; }
+  .slide { position: relative; border: 2px solid var(--line); background: var(--raised); min-width: 0; }
+  /* The highlight colours of the dashboard (index.html) */
+  .slide { --hl: initial; }   /* not the colour of the group around it */
+  .hl-blue { --hl: #2f6bd0; --hl-text: #7fb0ff; }
+  .hl-teal { --hl: #117d78; --hl-text: #4fd0c4; }
+  .hl-purple { --hl: #7c4dd0; --hl-text: #b99cff; }
+  .hl-pink { --hl: #b93b7c; --hl-text: #ff8cc4; }
+  .hl-orange { --hl: #b35a12; --hl-text: #ff9d5c; }
+  .hl-olive { --hl: #6b7622; --hl-text: #c6d45c; }
+  .slide .show { display: flex; flex-direction: column; width: 100%; background: none; text-align: left; }
+  /* Restarts a timer without showing it */
+  .slide .hold { position: absolute; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; width: 48px; height: 46px; background: var(--hl, var(--raised)); border-left: 1px solid rgba(255, 255, 255, 0.22); overflow: hidden; }
+  .slide .hold::before { background: rgba(255, 255, 255, 0.45); }
+  .slide .hold svg { position: relative; z-index: 1; width: 20px; height: 20px; }
+  .slide .hold.is-full svg { opacity: 0.35; }
+  .slide .time { display: flex; align-items: center; justify-content: center; height: 72px; padding: 6px 8px; background: #000; font: 44px/1 'Big Noodle Tilting', monospace; font-variant-numeric: tabular-nums; overflow: hidden; }
+  .slide .time.is-text { font: 600 14px/1.25 -apple-system, Roboto, sans-serif; text-align: center; white-space: pre-line; color: #eaeaea; }
+  .slide .name { background: var(--hl, var(--raised)); }
+  .slide.has-timer .name { padding-right: 56px; }
+  /* Long names go on a second line */
+  .slide .name { display: flex; align-items: center; height: 46px; padding: 0 10px; font-size: 15px; font-weight: 650; }
+  .slide .name span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 0; max-height: 2.4em; line-height: 1.2; overflow: hidden; overflow-wrap: anywhere; }
+  /* The same signs as on the Mac. The slide on the big screen: a thick orange outline. A running timer: a small green dot. */
+  .slide.is-shown { border-color: var(--live); box-shadow: 0 0 0 3px var(--live); }
+  /* The slide that comes by itself at 0:00 */
+  .slide .next { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; font-size: 13px; font-weight: 600; color: var(--accent); background: #17181b; }
+  .hl-name { color: var(--hl-text) !important; }
+  .slide .next svg { flex: none; width: 14px; height: 14px; }
+  .slide .next span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .slide.has-next .hold { bottom: 26px; }
+  /* A group has its own box, like on the Mac */
+  .group { margin-top: 14px; padding: 10px; background: #1f2125; border: 1px solid var(--line); border-radius: 12px; }
+  .group h2 { margin: 0 0 8px; }
+  .slides.is-more { margin-top: 14px; }
+  .group h2 small { margin-left: 5px; font-size: 13px; font-weight: 500; color: var(--dim); }
+  .slide.is-running .name::before { content: ''; flex: none; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55); vertical-align: 1px; }
+  .slide .show:active { filter: brightness(1.25); }
+  .is-off-limits .slide, .is-off-limits .buttons, .is-off-limits .clock, .is-off-limits .list, .is-off-limits .add { opacity: 0.4; }
+
+  /* The tabs. Slides is the page for tapping, and nothing that changes a slide or a time is on it. */
+  #tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: grid; grid-template-columns: repeat(3, 1fr); height: var(--tabs); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: rgba(24, 26, 29, 0.86); -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5); border-top: 1px solid var(--line); }
+  #tabs button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; background: none; font-size: 12px; font-weight: 600; color: #8b919c; }
+  #tabs svg { width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  #tabs [aria-selected="true"] { color: #fff; }
+  #tabs [aria-selected="true"] .fill { fill: currentColor; }
+  #tabs button:active svg { transform: scale(0.88); }
+  #slides, #timer, #edit { display: none; }
+  body[data-tab="slides"] #slides, body[data-tab="timer"] #timer, body[data-tab="edit"] #edit { display: block; }
+  body:not([data-tab="slides"]) .screen, body:not([data-tab="slides"]) #controls, body[data-tab="timer"] #services { display: none; }
+  body:not([data-tab="slides"]) .top { padding-bottom: 2px; }
+  #toast { position: fixed; left: 16px; right: 16px; bottom: calc(var(--tabs) + 12px); z-index: 6; max-width: 460px; margin: 0 auto; padding: 13px 16px; font-size: 15px; font-weight: 600; text-align: center; background: #b45309; border-radius: 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5); }
+  #toast.is-good { background: #15803d; }
+  body[data-tab="slides"] #toast:not(.is-good) { display: none; }   /* there it is on the picture */
+
+  /* Timer */
+  #timer, #edit { max-width: 720px; margin: 0 auto; }
+  .clock { margin-top: 14px; padding: 14px; background: #1f2125; border: 1px solid var(--line); border-radius: 16px; }
+  .clock-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 16px; font-weight: 650; }
+  .clock-name b { min-width: 0; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .clock-name small { margin-left: auto; flex: none; font-size: 13px; font-weight: 500; color: var(--dim); }
+  .clock.is-live { border: 2px solid var(--live); padding: 13px; }
+  .clock.is-running .clock-name::before { content: ''; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--green); }
+  .clock .big { display: block; width: 100%; margin: 10px 0 12px; padding: 6px 0; background: #000; font: clamp(84px, 27vw, 150px)/1 'Big Noodle Tilting', monospace; font-variant-numeric: tabular-nums; border-radius: 10px; }
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 8px; }
+  .clock button:not(.big) { position: relative; min-height: 54px; border-radius: 12px; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--raised); overflow: hidden; }
+  .clock .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .clock .row button { min-height: 58px; font-size: 17px; }
+  .clock button.go { background: #15803d; color: #fff; }
+  .clock button.go.is-running { background: var(--raised); color: var(--text); }
+  .clock button:disabled { opacity: 0.32; }
+  .clock button:not(:disabled):active, .list button:active, .add:active { filter: brightness(1.25); }
+  .steps button:not(:disabled):active { transform: scale(0.96); }
+  .empty { padding: 56px 24px; text-align: center; color: var(--dim); font-size: 17px; }
+  .note { margin: 14px 4px; font-size: 14px; color: var(--dim); }
+
+  /* Edit */
+  .add { display: block; width: 100%; min-height: 54px; margin-top: 12px; border-radius: 12px; font-size: 18px; font-weight: 700; color: #fff; background: #15803d; }
+  .list { margin-top: 14px; background: #1f2125; border-radius: 14px; overflow: hidden; }
+  .list button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 8px 14px; text-align: left; background: none; }
+  .list button + button { border-top: 1px solid var(--line); }
+  .list .words { min-width: 0; flex: 1; }
+  .list b { display: block; font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .list small { display: block; font-size: 14px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .list .is-small { padding-left: 34px; }
+  .list i { flex: none; width: 5px; align-self: stretch; margin: 4px 0; border-radius: 3px; background: var(--hl, transparent); }
+  .list svg { flex: none; width: 18px; height: 18px; color: #7b828e; }
+  .home { position: relative; margin-top: 18px; padding: 14px 48px 14px 16px; font-size: 15px; line-height: 1.45; color: var(--dim); background: #1f2125; border-radius: 14px; }
+  .home b { color: var(--text); font-weight: 600; }
+  .home button { position: absolute; top: 2px; right: 2px; width: 44px; height: 44px; font-size: 22px; color: var(--dim); background: none; }
+
+  /* The form comes up over everything. Its buttons are at the top, where the keyboard never covers them. */
+  #sheet { position: fixed; inset: calc(10px + env(safe-area-inset-top)) 0 0; width: 100%; max-width: 560px; height: auto; max-height: none; margin: 0 auto; padding: 0 16px calc(24px + env(safe-area-inset-bottom)); color: var(--text); background: #1b1d21; border: 0; border-radius: 18px 18px 0 0; overflow-y: auto; overscroll-behavior: contain; }
+  #sheet[open] { animation: rise 0.28s cubic-bezier(0.23, 1, 0.32, 1); }
+  #sheet::backdrop { background: rgba(0, 0, 0, 0.6); }
+  @keyframes rise { from { transform: translateY(60%); } }
+  .sheet-bar { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; margin: 0 -16px 8px; padding: 6px; background: #1b1d21; }
+  .sheet-bar h2 { margin: 0; font-size: 17px; text-align: center; }
+  .sheet-bar button { min-height: 46px; padding: 0 12px; font-size: 17px; background: none; justify-self: start; }
+  .sheet-bar button:last-child { justify-self: end; font-weight: 700; color: var(--green); }
+  .sheet-bar button:disabled { opacity: 0.4; }
+  .f { margin-top: 16px; }
+  .f label { display: block; margin: 0 2px 6px; font-size: 14px; color: var(--dim); }
+  .f input, .f textarea { display: block; width: 100%; padding: 14px; font: inherit; font-size: 18px; color: var(--text); background: #0d0e10; border: 1px solid var(--line); border-radius: 12px; outline: 0; -webkit-appearance: none; appearance: none; }
+  .f input:focus, .f textarea:focus { border-color: #9aa1ad; }
+  .f .is-time { font: 64px/1 'Big Noodle Tilting', monospace; text-align: center; padding: 12px; }
+  .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .kinds button { min-height: 52px; border-radius: 12px; font-size: 16px; font-weight: 650; background: var(--raised); border: 2px solid transparent; }
+  .kinds [aria-pressed="true"] { border-color: #f2f3f5; }
+  #sheet-note { margin: 14px 2px 0; font-size: 15px; line-height: 1.45; color: var(--dim); }
+  #sheet-note.is-bad { font-weight: 600; color: #ff8a80; }
+  body.has-sheet { overflow: hidden; }
+
+  .start { max-width: 420px; margin: 0 auto; padding: calc(60px + env(safe-area-inset-top)) 12px 0; }
+  .start h1 { margin-bottom: 12px; font-size: 26px; letter-spacing: -0.02em; }
+  .start p, .start li { margin-bottom: 12px; color: var(--dim); font-size: 17px; }
+  .start ol { padding-left: 22px; }
+  .start b { color: var(--text); }
+  /* An iPad: bigger slides */
+  @media (min-width: 700px) and (min-height: 500px) {
+    .slides { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+    .slide .time { height: 104px; font-size: 64px; }
+    .slide .time.is-text { font-size: 17px; }
+    .slide .name { font-size: 17px; height: 50px; }
+    .slide .hold { height: 50px; width: 52px; }
+    .slide .next { height: 30px; font-size: 15px; }
+    .slide.has-next .hold { bottom: 30px; }
+    .bar, .control-name { font-size: 16px; }
+    h2 { font-size: 17px; }
+  }
+  /* Held sideways: the big screen and its buttons stay on the left, the slides scroll on the right */
+  @media (orientation: landscape) and (min-width: 560px) {
+    :root { --tabs: calc(48px + env(safe-area-inset-bottom)); }
+    #tabs button { flex-direction: row; gap: 8px; font-size: 14px; }
+    #tabs svg { width: 21px; height: 21px; }
+    .clock .big { font-size: clamp(72px, 26vh, 150px); }
+    body[data-tab="slides"] #remote { display: grid; grid-template-columns: minmax(270px, 38%) minmax(0, 1fr); gap: 0 16px; align-items: start; }
+    body[data-tab="slides"] .top { margin: 0; padding: calc(10px + env(safe-area-inset-top)) 16px 10px 0; min-height: calc(100vh - var(--tabs)); min-height: calc(100dvh - var(--tabs)); max-height: calc(100vh - var(--tabs)); max-height: calc(100dvh - var(--tabs)); overflow-y: auto; border-bottom: 0; border-right: 1px solid var(--line); }
+    .screen { max-height: none; }
+    body[data-tab="slides"] #side { padding-top: env(safe-area-inset-top); min-width: 0; }
+    body[data-tab="slides"] #services { position: sticky; top: 0; z-index: 1; padding-bottom: 8px; background: var(--bg); }
+  }
+  @media (max-width: 359px) { .clock .steps button { font-size: 15px; } .clock .row button { font-size: 16px; } }
+  @media (prefers-reduced-motion: reduce) { .hold.is-held::before { transition: transform 1s steps(4); } #sheet[open] { animation: none; } }
+</style>
+</head>
+<body data-tab="slides">
+<div class="start" id="start" hidden>
+  <h1 id="start-title">Connect this phone</h1>
+  <p id="start-why"></p>
+  <ol id="start-steps">
+    <li>Put this phone on the <b>same Wi-Fi</b> as the Mac.</li>
+    <li>On the Mac, open ProPre2.0, press the <b>gear</b>, then <b>Phone remote</b>.</li>
+    <li>Press <b>Connect a phone</b>.</li>
+    <li>Point this phone's camera at the code.</li>
+  </ol>
+</div>
+
+<main id="remote" hidden>
+  <div class="top">
+    <div class="bar"><b>ProPre2.0</b><i></i><span id="state" role="status">Connecting</span><button type="button" id="undo" disabled><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 3.5L3.5 7.5l4 4M4 7.5h7.5a5 5 0 0 1 0 10H8"/></svg>Undo</button></div>
+    <div class="notice" id="notice" role="alert" hidden></div>
+    <div class="screen"><iframe id="screen" title="The big screen" tabindex="-1"></iframe><p id="off" hidden>Output is off. The big screen is black.</p><p id="none" hidden>Tap a slide to show it</p><div id="hint" role="status" hidden></div></div>
+    <div id="controls"></div>
+  </div>
+  <div id="side"><nav id="services" role="tablist" aria-label="Services" hidden></nav><div id="slides"></div><div id="edit"></div></div>
+  <div id="timer"></div>
+  <div id="toast" role="status" hidden></div>
+  <nav id="tabs" role="tablist" aria-label="Pages">
+    <button type="button" role="tab" data-tab="slides" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="fill" x="3" y="4" width="8" height="7" rx="1.5"/><rect class="fill" x="13" y="4" width="8" height="7" rx="1.5"/><rect class="fill" x="3" y="13" width="8" height="7" rx="1.5"/><rect class="fill" x="13" y="13" width="8" height="7" rx="1.5"/></svg>Slides</button>
+    <button type="button" role="tab" data-tab="timer" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.5M9.5 2.8h5"/></svg>Timer</button>
+    <button type="button" role="tab" data-tab="edit" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.2L16.2 4.6a1.8 1.8 0 0 1 2.5 0l.7.7a1.8 1.8 0 0 1 0 2.5L8.2 19z"/></svg>Edit</button>
+  </nav>
+</main>
+
+<dialog id="sheet" aria-labelledby="sheet-title"><form id="sheet-form" novalidate>
+  <div class="sheet-bar"><button type="button" id="sheet-no">Cancel</button><h2 id="sheet-title"></h2><button type="submit" id="sheet-yes">Save</button></div>
+  <div class="kinds" id="k-kinds" role="group" aria-label="Kind of slide"><button type="button" data-kind="countdown">Countdown</button><button type="button" data-kind="countup">Count up</button><button type="button" data-kind="altar-call">Altar Call</button><button type="button" data-kind="text">Message</button></div>
+  <div class="f" id="k-text-line"><label for="k-text">Message</label><textarea id="k-text" rows="4" maxlength="300"></textarea></div>
+  <div class="f" id="k-time-line"><label for="k-time" id="k-time-label">Length</label><input id="k-time" class="is-time" type="text" inputmode="numeric" placeholder="00:00" maxlength="8" autocomplete="off"></div>
+  <div class="f" id="k-name-line"><label for="k-name">Name</label><input id="k-name" type="text" maxlength="60" autocomplete="off" enterkeyhint="done"></div>
+  <div class="f" id="k-title-line"><label for="k-title">Title on the big screen</label><input id="k-title" type="text" maxlength="60" placeholder="No title" autocomplete="off" enterkeyhint="done"></div>
+  <p id="sheet-note" role="alert"></p>
+</form></dialog>
+
+<dialog id="when" aria-labelledby="when-text"><p id="when-text"></p><div class="when-col"><button type="button" class="yes" value="keep" id="when-keep"></button><button type="button" value="again" id="when-again"></button><button type="button" value="" id="when-no">Cancel</button></div></dialog>
+
+<dialog id="ask"><p id="ask-text"></p><div class="ask-row"><button type="button" id="ask-no">Cancel</button><button type="button" class="yes" id="ask-yes">Show it</button></div></dialog>
+
+<script src="js/steady.js"></script>
+<script>
+// The phone remote. Slides: shows slides, and starts, pauses and restarts timers. Timer: changes the time. Edit: adds and
+// changes slides. It cannot delete, and the server refuses everything else from a phone. The key that this phone was given is kept in the address, so that the page
+// still works from the Home Screen, where an iPhone does not share what Safari has saved.
+const $ = id => document.getElementById(id);
+const COLOURS = { white: '#eaeaea', yellow: '#FFD700', red: '#ff1414' };
+const colourOf = c => COLOURS[c] || (/^#[0-9a-f]{6}$/i.test(c || '') ? c : COLOURS.white);
+const HIGHLIGHTS = ['blue', 'teal', 'purple', 'pink', 'orange', 'olive'];
+const isStatic = t => t.type === 'blank' || t.type === 'text';
+
+let key = '';
+let data = null;        // the last answer
+let got = 0;            // when it came
+let lost = 0;           // answers missed in a row
+let asked = 0;          // goes up with every tap, so an older answer cannot undo it on screen
+let message = '';       // about the last tap
+let messageTimer = 0;
+let drawn = '';
+let view = null;        // the service that is open on this phone
+let undoing = false;    // until the Mac answers, so two quick taps do not take back two things
+let asking = null;      // the slide that a warning is about
+
+async function ask(what, body) {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 2500);
+  try {
+    const res = await fetch('/api/remote/' + what, { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: stop.signal });
+    const answer = await res.json();
+    if (!res.ok) throw Object.assign(new Error(answer.error || 'That did not work.'), { status: res.status });
+    return answer;
+  } finally { clearTimeout(timer); }
+}
+
+function toStart(title, why, steps = true) {
+  key = '';
+  $('remote').hidden = true;
+  $('start').hidden = false;
+  $('start-title').textContent = title;
+  $('start-why').textContent = why;
+  $('start-steps').hidden = !steps;
+}
+
+const elapsed = t => t.e + (t.r ? (performance.now() - got) / 1000 : 0);
+function timeOf(t) {
+  let v = elapsed(t), over = false;
+  if (t.type !== 'countup') {
+    over = !!t.over && v > t.length;
+    v = over ? v - t.length : Math.max(0, Math.ceil(t.length - v - 0.002));   // the same rounding as on the big screen
+  }
+  v = Math.floor(v);
+  return { text: `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`, colour: over ? COLOURS.red : colourOf(t.colour) };
+}
+const chain = t => (t ? [t, ...chain(t.small)] : []);
+
+let good = false;
+function say(text, isGood) {
+  message = text;
+  good = !!isGood;
+  clearTimeout(messageTimer);
+  messageTimer = setTimeout(() => { message = ''; draw(); }, 4000);
+  draw();
+}
+
+// A tap that does not get through is never sent again later: by then it could be the wrong slide.
+async function tap(action, id, sure, more) {
+  if (!data || lost > 2) return;
+  // Not on the linked Mac: it would stay on what it shows now, so that is asked first
+  const slide = data.slides.find(t => chain(t).some(x => x.id === id));
+  if (!sure && slide && slide.only && slide.id !== data.shown && (action === 'show' || (action === 'start' && data.shown == null))) {
+    asking = { action, id };
+    const other = data.other || 'the other Mac';
+    $('ask-text').textContent = `"${slide.name}" is not on ${other}. It will only show on ${data.mac}, and ${other} stays on what it shows now.`;
+    if (!$('ask').open) $('ask').showModal();
+    return;
+  }
+  const mine = ++asked;
+  message = '';
+  if (navigator.vibrate) navigator.vibrate(15);
+  if (action === 'show') { data.shown = id; draw(); }
+  const sent = performance.now();
+  try {
+    const answer = await ask('do', { key, action, id, ...more });
+    if (mine === asked) take(answer, sent);
+  } catch (e) {
+    if (e.status === 401) return toStart('This phone was removed', 'It can no longer control the Mac. To connect it again:');
+    if (mine === asked) say(e.status ? e.message : 'That tap did not get through. Try again.');
+  }
+}
+
+const steady = Steady.clock();
+function take(answer, sent) {
+  data = answer;
+  const now = performance.now();
+  const runs = answer.slides.flatMap(chain).find(t => t.r);
+  got = runs ? steady(sent, now, runs.id, runs.e) : now;
+  lost = 0;
+  draw();
+}
+
+function button(cls, html, onTap) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = cls;
+  b.innerHTML = html;
+  if (onTap) b.addEventListener('click', onTap);
+  return b;
+}
+
+// Restart has to be held for a second, so a touch by accident does nothing
+function holdButton(id, html = '<span>Restart<small>Hold</small></span>') {
+  const b = button('hold', html, () => { if (!done && data && lost <= 2) say('Hold for one second to restart.'); });
+  let timer = 0, done = false;
+  const end = () => { clearTimeout(timer); timer = 0; b.classList.remove('is-held'); };
+  const begin = () => { if (timer) return; done = false; b.classList.add('is-held'); timer = setTimeout(() => { end(); done = true; tap('restart', id); }, 1000); };
+  b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); begin(); });
+  ['pointerup', 'pointercancel', 'lostpointercapture', 'blur'].forEach(n => b.addEventListener(n, end));
+  b.addEventListener('pointermove', e => { const r = b.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) end(); });
+  b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') begin(); });
+  b.addEventListener('keyup', end);
+  b.addEventListener('contextmenu', e => e.preventDefault());
+  return b;
+}
+
+function draw() {
+  if (!data) return;
+  const off = lost > 2;
+  document.body.classList.toggle('is-lost', off);
+  document.body.classList.toggle('is-off-limits', off);
+  $('state').textContent = off ? 'Not connected' : 'Connected';
+  $('undo').disabled = off || undoing || !data.undo;
+  $('undo').setAttribute('aria-label', data.undo ? 'Undo: ' + data.undo.text : 'Undo');
+  const text = off ? 'Not connected. The timers carry on by themselves on the Mac.'
+    : data.standby ? 'This Mac is unlinked. This phone changes only this Mac.' : '';
+  $('hint').textContent = text || good ? '' : message;
+  $('toast').textContent = off ? '' : message;
+  $('toast').hidden = !$('toast').textContent;
+  $('toast').classList.toggle('is-good', good);
+  $('hint').hidden = !$('hint').textContent;
+  if ($('notice').textContent !== text) $('notice').textContent = text;
+  $('notice').hidden = !text;
+  $('notice').classList.toggle('is-bad', off);
+  document.body.classList.toggle('is-black', !!data.off);
+  $('off').hidden = !data.off;
+  $('none').hidden = data.off || data.shown != null;
+
+  // Built again only when the slides change. A new button under a finger would lose the tap.
+  const services = data.services || [];
+  if (!services.some(s => s.id === view)) {   // at first, the one with the slide on the big screen
+    const live = data.slides.find(t => t.id === data.shown);
+    view = live ? live.service : services.length ? services[0].id : null;
+  }
+  const slides = data.slides.filter(t => !services.length || t.service === view);
+  const layout = JSON.stringify([services, view, slides.map(t => chain(t).map(x => [x.id, x.name, x.type, x.text, x.group, x.then, x.then_highlight]))]);
+  if (layout !== drawn) {
+    drawn = layout;
+    const parts = [];
+    $('services').hidden = services.length < 2;
+    $('services').replaceChildren(...services.map(s => {
+      const b = button(s.colour ? 'hl-' + s.colour : '', '<span></span>', () => { view = s.id; draw(); });
+      b.firstChild.textContent = s.name;
+      b.dataset.id = s.id;
+      b.setAttribute('role', 'tab');
+      return b;
+    }));
+    let group = null, box;
+    slides.forEach(t => {
+      if (t.group !== group) {
+        group = t.group;
+        const h = document.createElement('h2');
+        h.textContent = group || 'Slides';
+        box = document.createElement('div');
+        box.className = 'slides';
+        if (group) {
+          h.append(Object.assign(document.createElement('small'), { textContent: slides.filter(x => x.group === group).length }));
+          const frame = document.createElement('section');
+          const colour = ((services.find(s => s.id === view) || {}).groups || {})[group];
+          frame.className = colour ? 'group hl-' + colour : 'group';
+          frame.append(h, box);
+          parts.push(frame);
+        } else if (parts.length) { box.classList.add('is-more'); parts.push(box); }   // slides below a group need no title
+        else parts.push(h, box);
+      }
+      const b = button('show', '<span class="time"></span><span class="name"></span>', () => tap('show', t.id));
+      const slide = document.createElement('div');
+      slide.className = 'slide';
+      slide.dataset.id = t.id;
+      slide.append(b);
+      b.querySelector('.name').append(Object.assign(document.createElement('span'), { textContent: t.name }));
+      if (isStatic(t)) { b.firstChild.classList.add('is-text'); b.firstChild.textContent = t.type === 'text' ? t.text : ''; }
+      else {
+        slide.classList.add('has-timer');
+        const again = holdButton(t.id, '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 3.5V8h-4.5"/></svg>');
+        again.setAttribute('aria-label', `Hold to restart ${t.name} without showing it`);
+        slide.append(again);
+      }
+      if (t.then) {
+        slide.classList.add('has-next');
+        const next = document.createElement('span');
+        next.className = 'next';
+        next.innerHTML = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10h13M11 5l5 5-5 5"/></svg><span></span>';
+        next.lastChild.textContent = t.then;
+        if (t.then_highlight) next.lastChild.className = 'hl-name hl-' + t.then_highlight;
+        next.setAttribute('aria-label', `then ${t.then}`);
+        b.append(next);
+      }
+      box.append(slide);
+    });
+    if (!slides.length) parts.push(Object.assign(document.createElement('p'), { textContent: 'No slides in this service yet.', style: 'padding: 20px 0; color: var(--dim)' }));
+    $('slides').replaceChildren(...parts);
+  }
+
+  const shown = data.slides.find(t => t.id === data.shown);
+  const list = chain(shown).filter(t => !isStatic(t));
+  const want = JSON.stringify(list.map(t => [t.id, t.name, t.highlight, t.then, t.then_highlight]));
+  if ($('controls').dataset.for !== want) {
+    $('controls').dataset.for = want;
+    $('controls').replaceChildren(...list.map((t, i) => {
+      const row = document.createElement('div');
+      row.className = 'control';
+      const name = document.createElement('div');
+      name.className = 'control-name';
+      const word = (text, highlight) => Object.assign(document.createElement('b'), { textContent: text, className: highlight ? 'hl-name hl-' + highlight : '' });
+      name.append(i ? 'Small timer: ' : '', word(t.name, t.highlight));
+      if (!i && t.then) name.append(', then ', word(t.then, t.then_highlight));
+      const two = document.createElement('div');
+      two.className = 'buttons';
+      const go = button('go', '', () => tap(go.dataset.do, t.id));
+      two.append(go, holdButton(t.id));
+      row.append(name, two);
+      return row;
+    }));
+  }
+  document.querySelectorAll('#controls .go').forEach((go, i) => {
+    const t = list[i];
+    const paused = t.p || (t.e > 0 && t.type === 'countup' && !t.r);
+    go.dataset.do = t.r ? 'pause' : 'start';
+    const word = t.r ? 'Pause' : paused ? 'Resume' : 'Start';
+    if (go.textContent !== word) go.textContent = word;   // rewriting it all the time could swallow a tap
+    go.classList.toggle('is-running', !!t.r);
+  });
+  drawTimer();
+  drawEdit(slides);
+  paint();
+}
+
+function paint() {
+  if (!data) return;
+  paintTimer();
+  $('services').querySelectorAll('button').forEach(b => {
+    const mine = data.slides.filter(t => t.service === Number(b.dataset.id));
+    b.classList.toggle('is-open', Number(b.dataset.id) === view);
+    b.setAttribute('aria-selected', String(Number(b.dataset.id) === view));
+    b.classList.toggle('has-live', mine.some(t => t.id === data.shown));
+    b.classList.toggle('is-running', mine.some(t => chain(t).some(x => x.r)));
+  });
+  data.slides.forEach(t => {
+    const slide = document.querySelector(`.slide[data-id="${t.id}"]`);
+    if (!slide) return;
+    const b = slide.firstChild;
+    slide.classList.toggle('is-shown', t.id === data.shown);
+    b.setAttribute('aria-pressed', String(t.id === data.shown));
+    slide.classList.toggle('is-running', !!t.r);
+    HIGHLIGHTS.forEach(h => slide.classList.toggle('hl-' + h, t.highlight === h));
+    if (isStatic(t)) return;
+    slide.querySelector('.hold').classList.toggle('is-full', !t.r && t.e === 0);   // already at its full time
+    const v = timeOf(t);
+    if (b.firstChild.textContent !== v.text) b.firstChild.textContent = v.text;
+    b.firstChild.style.color = v.colour;
+  });
+}
+
+async function poll() {
+  if (!key) return;
+  if (!document.hidden) {
+    const mine = asked, sent = performance.now();
+    try {
+      const answer = await ask('state', { key });
+      if (mine === asked) take(answer, sent);
+    } catch (e) {
+      if (e.status === 401) return toStart('This phone is not connected', 'It was removed on the Mac, or it is a different Mac. To connect it:');
+      lost++;
+      if (!data && lost > 2) { $('state').textContent = 'Not connected'; document.body.classList.add('is-lost'); $('notice').textContent = 'The Mac does not answer. Is ProPre2.0 open, and is this phone on the same Wi-Fi?'; $('notice').hidden = false; }
+      draw();
+    }
+  }
+  setTimeout(poll, 400);
+}
+
+function nameOfPhone() {
+  const u = navigator.userAgent;
+  return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android phone' : 'Browser';
+}
+
+async function begin() {
+  const [, what, value] = /^#(pair|key)=([0-9a-f]+)$/.exec(location.hash) || [];
+  try { key = what === 'key' ? value : localStorage.getItem('propre_remote_key') || ''; } catch (e) { key = what === 'key' ? value : ''; }
+  if (what === 'pair') {
+    try {
+      key = (await ask('pair', { code: value, name: nameOfPhone() })).key;
+    } catch (e) {
+      // Opened again after it was used: the key from the first time still works
+      if (!(e.status === 401 && key)) return toStart('Could not connect', e.status ? e.message : 'The Mac does not answer. Put this phone on the same Wi-Fi, then scan the code again.', !!e.status);
+    }
+  }
+  if (!key) return toStart('Connect this phone', 'This phone is not connected to a Mac yet.');
+  try { localStorage.setItem('propre_remote_key', key); } catch (e) { /* the address keeps it as well */ }
+  history.replaceState(null, '', '#key=' + key);
+  $('start').hidden = true;
+  $('remote').hidden = false;
+  $('screen').src = 'output.html';
+  poll();
+}
+
+// ---------- Undo: what this phone did last, for two minutes ----------
+$('undo').addEventListener('click', async () => {
+  if (!data || !data.undo || undoing || lost > 2) return;
+  const step = data.undo, mine = ++asked, sent = performance.now();
+  undoing = true;
+  draw();
+  try {
+    const answer = await ask('do', { key, action: 'undo', step: String(step.n) });
+    undoing = false;
+    if (mine === asked) take(answer, sent);
+    say(`Undone: ${step.text}.`, true);
+  } catch (e) {
+    undoing = false;
+    if (e.status === 401) return toStart('This phone was removed', 'It can no longer control the Mac. To connect it again:');
+    say(e.status ? e.message : 'That tap did not get through. Try again.');
+  }
+});
+
+// ---------- The tabs ----------
+let tab = 'slides';
+const places = {};   // how far each one was scrolled
+function openTab(name) {
+  if (name === tab) return window.scrollTo({ top: 0, behavior: 'smooth' });
+  places[tab] = window.scrollY;
+  tab = name;
+  document.body.dataset.tab = name;
+  $('tabs').querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+  window.scrollTo(0, places[name] || 0);
+}
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) openTab(b.dataset.tab); });
+
+// ---------- Timer: the ones on the big screen first, then the others that are running ----------
+const words = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60); return h && s % 60 === 0 && m % 60 === 0 ? `${h} h` : `${m}:${String(s % 60).padStart(2, '0')}`; };
+let clocks = [];
+function drawTimer() {
+  const live = chain(data.slides.find(t => t.id === data.shown)).filter(t => !isStatic(t));
+  clocks = [...live, ...data.slides.flatMap(chain).filter(t => !isStatic(t) && (t.r || t.p) && !live.includes(t))];
+  const want = JSON.stringify(clocks.map((t, i) => [t.id, t.name, t.type, i < live.length]));
+  if ($('timer').dataset.for !== want) {   // not under a finger while only the time changes
+    $('timer').dataset.for = want;
+    $('timer').replaceChildren(...clocks.map((t, i) => {
+      const box = document.createElement('section');
+      box.className = 'clock' + (i < live.length ? ' is-live' : '');
+      box.dataset.id = t.id;
+      const name = document.createElement('div');
+      name.className = 'clock-name';
+      name.append(Object.assign(document.createElement('b'), { textContent: t.name }), Object.assign(document.createElement('small'), { textContent: i >= live.length ? 'Not on the big screen' : i ? 'Small timer' : 'On the big screen' }));
+      const big = button('big', '', () => openSheet({ time: t.id }));
+      big.setAttribute('aria-label', 'Set the time of ' + t.name);
+      const steps = document.createElement('div');
+      steps.className = 'steps';
+      [-300, -60, 60, 300].forEach(by => {
+        const b = button('', `${by < 0 ? '\u2212' : '+'}${Math.abs(by) / 60} min`, () => tap('time', t.id, true, { by }));
+        b.dataset.by = by;
+        steps.append(b);
+      });
+      const row = document.createElement('div');
+      row.className = 'row';
+      const go = button('go', '', () => tap(go.dataset.do, t.id));
+      row.append(go, button('', 'Set time', () => openSheet({ time: t.id })), holdButton(t.id));
+      box.append(name, big, steps, row);
+      return box;
+    }));
+    $('timer').append(clocks.length ? Object.assign(document.createElement('p'), { className: 'note', textContent: 'This changes the time now. The length of the slide stays the same, and Restart goes back to it.' })
+      : Object.assign(document.createElement('p'), { className: 'empty', textContent: 'No timer is on. Tap a slide with a timer in Slides, and change its time here.' }));
+  }
+}
+function paintTimer() {
+  if (tab !== 'timer') return;
+  clocks.forEach(t => {
+    const box = $('timer').querySelector(`.clock[data-id="${t.id}"]`);
+    if (!box) return;
+    const v = timeOf(t), big = box.querySelector('.big'), go = box.querySelector('.go');
+    if (big.textContent !== v.text) big.textContent = v.text;
+    big.style.color = v.colour;
+    box.classList.toggle('is-running', !!t.r);
+    go.dataset.do = t.r ? 'pause' : 'start';
+    const word = t.r ? 'Pause' : t.p || (t.type === 'countup' && t.e > 0) ? 'Resume' : 'Start';
+    if (go.textContent !== word) go.textContent = word;
+    go.classList.toggle('is-running', !!t.r);
+    const left = t.type === 'countup' ? elapsed(t) : t.length - elapsed(t);
+    box.querySelectorAll('[data-by]').forEach(b => { const by = Number(b.dataset.by); b.disabled = by < 0 && left <= -by; });
+  });
+}
+
+// ---------- Edit ----------
+const KIND = { countdown: 'Countdown', countup: 'Count up', 'altar-call': 'Altar Call', text: 'Message', blank: 'Blank' };
+const app = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+let homeHidden = app;
+try { homeHidden = homeHidden || !!localStorage.getItem('propre_home_hint'); } catch (e) { /* shown each time */ }
+function drawEdit(slides) {
+  const list = slides.flatMap(t => chain(t).map((x, i) => ({ t: x, small: i > 0 }))).filter(x => x.t.type !== 'blank');
+  const want = JSON.stringify([homeHidden, list.map(({ t, small }) => [t.id, t.name, t.type, t.length, t.text, t.highlight, small])]);
+  if ($('edit').dataset.for === want) return;
+  $('edit').dataset.for = want;
+  const parts = [button('add', '+ New slide', () => openSheet({}))];
+  if (list.length) {
+    const box = document.createElement('div');
+    box.className = 'list';
+    box.append(...list.map(({ t, small }) => {
+      const b = button((small ? 'is-small ' : '') + (t.highlight ? 'hl-' + t.highlight : ''), '<i></i><span class="words"><b></b><small></small></span><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4l6 6-6 6"/></svg>', () => openSheet({ edit: t.id }));
+      b.querySelector('b').textContent = t.name;
+      b.querySelector('small').textContent = (small ? 'Small timer, ' : '') + (t.type === 'text' ? t.text.replace(/\s+/g, ' ') : t.type === 'countup' ? 'Count up' : `${KIND[t.type]}, ${words(t.length)}`);
+      return b;
+    }));
+    parts.push(box);
+  }
+  if (!homeHidden) {
+    const tip = document.createElement('div');
+    tip.className = 'home';
+    tip.innerHTML = /Android/.test(navigator.userAgent) ? '<b>Keep it on your Home Screen.</b> Open the browser menu (three dots), then choose <b>Add to Home screen</b>.' : '<b>Use it like an app.</b> In Safari, tap <b>Share</b>, then <b>Add to Home Screen</b>.';
+    const x = button('', '&times;', () => { homeHidden = true; try { localStorage.setItem('propre_home_hint', '1'); } catch (e) { /* only for now */ } draw(); });
+    x.setAttribute('aria-label', 'Hide this tip');
+    tip.append(x);
+    parts.push(tip);
+  }
+  $('edit').replaceChildren(...parts);
+}
+
+// ---------- The form: a new slide, a slide to change, or a time to set ----------
+const withColon = v => { const d = v.replace(/\D/g, '').replace(/^0+/, '').slice(-5); return /\d/.test(v) ? `${(d.slice(0, -2) || '0').padStart(2, '0')}:${d.slice(-2).padStart(2, '0')}` : ''; };   // the same as on the Mac
+const secondsOf = v => { const m = /^(\d{1,3}):([0-5]\d)$/.exec(v); return m ? m[1] * 60 + Number(m[2]) : NaN; };
+const typedOf = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+let job = null;
+const find = id => data.slides.flatMap(chain).find(t => t.id === id);
+function openSheet(what) {
+  if (!data || lost > 2) return;
+  const t = find(what.time || what.edit);
+  if ((what.time || what.edit) && !t) return;
+  job = { ...what, kind: t ? t.type : 'countdown', once: Date.now().toString(36) + Math.random().toString(36).slice(2, 10) };
+  const old = what.edit ? t : null;
+  $('sheet-title').textContent = what.time ? 'Set the time' : old ? 'Edit slide' : 'New slide';
+  $('sheet-yes').textContent = what.time ? 'Set' : old ? 'Save' : 'Add';
+  $('k-name').value = old ? old.name : '';
+  $('k-title').value = old ? old.title : '';
+  $('k-text').value = old ? old.text : '';
+  $('k-time').value = held = '';
+  $('k-time').placeholder = what.time ? timeOf(t).text.padStart(5, '0') : old ? typedOf(old.length) : '05:00';
+  if (old && old.type !== 'countup') $('k-time').value = typedOf(old.length);
+  job.was = { name: $('k-name').value, title: $('k-title').value, text: $('k-text').value, time: $('k-time').value };
+  fit();
+  $('sheet').showModal();
+  $('sheet').scrollTop = 0;
+  document.body.classList.add('has-sheet');
+  if (what.time) $('k-time').focus(); else document.activeElement.blur();
+}
+function fit() {
+  const { kind, time, edit } = job, timed = kind === 'countdown' || kind === 'altar-call', t = find(time || edit);
+  $('k-kinds').hidden = !!(time || edit);
+  $('k-kinds').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.kind === kind)));
+  $('k-text-line').hidden = !!time || kind !== 'text';
+  $('k-time-line').hidden = !time && !timed;
+  $('k-time-label').textContent = !time ? 'Length' : kind === 'countup' ? 'Time it shows' : 'Time left';
+  $('k-name-line').hidden = !!time;
+  $('k-title-line').hidden = !!time || kind === 'text';
+  $('k-name').placeholder = kind === 'text' ? 'The first line of the message' : '';
+  note(time ? `${t.name}: it goes on from this time${t.r ? '' : ' when you press ' + (t.p ? 'Resume' : 'Start')}.`
+    : edit && t && (t.r || t.p) && timed ? 'This timer is on now. With a new length you choose if the time keeps going. To only add or take off time, use the Timer tab.' : '');
+}
+function note(text, bad) { $('sheet-note').textContent = text; $('sheet-note').classList.toggle('is-bad', !!bad); }
+$('k-kinds').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const before = job.kind;
+  job.kind = b.dataset.kind;
+  if (job.kind === 'altar-call') { if (!$('k-name').value) $('k-name').value = 'ALTAR CALL'; if (!$('k-title').value) $('k-title').value = 'ALTAR CALL'; }
+  else if (before === 'altar-call') ['k-name', 'k-title'].forEach(id => { if ($(id).value === 'ALTAR CALL') $(id).value = ''; });
+  fit();
+});
+// The box empties when it is tapped, so what is typed is never added to the old time. Left empty, the old time comes back.
+let held = '';
+const putBack = () => { if (!$('k-time').value) $('k-time').value = held; };
+$('k-time').addEventListener('focus', () => { held = $('k-time').value; if (held) { $('k-time').placeholder = held; $('k-time').value = ''; } });
+$('k-time').addEventListener('blur', putBack);
+$('k-time').addEventListener('input', () => { $('k-time').value = withColon($('k-time').value); });
+$('sheet-form').addEventListener('input', () => { if ($('sheet-note').classList.contains('is-bad')) fit(); });
+$('sheet-no').addEventListener('click', () => $('sheet').close());
+$('sheet').addEventListener('close', () => { document.body.classList.remove('has-sheet'); if (document.activeElement) document.activeElement.blur(); });
+
+// A new length for a timer that is on: does its time go on, or start again? Answers 'keep', 'again' or ''.
+function askTime(t, seconds) {
+  const passed = elapsed(t), left = Math.ceil(seconds - passed), keeps = left >= 1 || !!t.over;
+  $('when-text').textContent = `"${t.name}" is ${t.r ? 'running' : 'paused'}. ` + (keeps ? 'Keep the time that has passed, or start again?' : 'More time has passed than the new length, so it can only start again.');
+  $('when-keep').hidden = !keeps;
+  $('when-keep').textContent = `Keep going (${left >= 1 ? typedOf(left) : 'over time'})`;
+  $('when-again').textContent = `Start again from ${typedOf(seconds)}`;
+  $('when').returnValue = '';
+  $('when').showModal();
+  return new Promise(done => $('when').addEventListener('close', () => done($('when').returnValue), { once: true }));
+}
+$('when').addEventListener('click', e => { const b = e.target.closest('button'); if (b) $('when').close(b.value); });
+
+$('sheet-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  if ($('sheet-yes').disabled) return;
+  if (!job.time) putBack();
+  const wrong = (id, text) => { note(text, true); $(id).focus(); };
+  const v = id => $(id).value.trim(), { kind, time, edit, once, was } = job, timed = kind === 'countdown' || kind === 'altar-call';
+  const seconds = secondsOf(v('k-time'));
+  let what = 'save', body;
+  if (time) {
+    if (!(seconds >= (kind === 'countup' ? 0 : 1))) return wrong('k-time', 'Type a time, like 05:00.');
+    what = 'do';
+    body = { action: 'time', id: time, to: seconds };
+  } else {
+    if (kind === 'text' && !v('k-text')) return wrong('k-text', 'Type the message first.');
+    if (timed && !(seconds >= 1)) return wrong('k-time', 'Type the length, like 05:00.');
+    const name = v('k-name') || (kind === 'text' ? v('k-text').split('\n')[0].trim().slice(0, 40).trim() : '');
+    if (!name) return wrong('k-name', 'Give it a name.');
+    if (edit) {   // only what was changed here, so it never undoes a change made on the Mac meanwhile
+      body = { id: edit };
+      if (name !== was.name) body.name = name;
+      if (kind !== 'text' && v('k-title') !== was.title) body.title = v('k-title');
+      if (kind === 'text' && v('k-text') !== was.text) body.text = v('k-text');
+      if (timed && v('k-time') !== was.time) body.duration_seconds = seconds;
+      if (Object.keys(body).length === 1) return $('sheet').close();
+      const on = find(edit);
+      if (body.duration_seconds && on && (on.r || on.p)) {
+        const choice = await askTime(on, seconds);
+        if (!choice || !$('sheet').open) return;
+        if (choice === 'keep') body.keep = 1;
+      }
+    } else body = { once, name, type: kind, service: view, title: kind === 'text' ? '' : v('k-title'), text: kind === 'text' ? v('k-text') : '', duration_seconds: timed ? seconds : 0 };
+  }
+  const before = time && find(time) ? timeOf(find(time)).text : '';
+  const mine = ++asked, sent = performance.now();
+  $('sheet-yes').disabled = true;
+  try {
+    const answer = await ask(what, { key, ...body });
+    if (mine === asked) take(answer, sent);
+    $('sheet').close();
+    say(time ? `Set to ${words(seconds)}. It was ${before}.` : edit ? 'Saved.' : 'Slide added.', true);
+  } catch (e) {
+    if (e.status === 401) { $('sheet').close(); return toStart('This phone was removed', 'It can no longer control the Mac. To connect it again:'); }
+    note(e.status ? e.message : 'The Mac did not answer. Try again.', true);
+  } finally { $('sheet-yes').disabled = false; }
+});
+
+$('ask-no').addEventListener('click', () => $('ask').close());
+$('ask-yes').addEventListener('click', () => { $('ask').close(); if (asking) tap(asking.action, asking.id, true); });
+window.addEventListener('hashchange', () => location.reload());
+setInterval(paint, 40);
+begin();
+</script>
+</body>
+</html>

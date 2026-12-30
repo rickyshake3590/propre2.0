@@ -21,22 +21,26 @@ lipo -create "$TMP/x86_64" "$TMP/arm64" -output "$C/MacOS/ProPre2.0" || fail "Co
 
 cp app/Info.plist "$C/Info.plist"
 cp output-app/propre-output "$C/Helpers/"
-cp server.pl index.html output.html "$C/Resources/"
+cp server.pl index.html output.html remote.html phone-icon.png "$C/Resources/"
 cp js/*.js "$C/Resources/js/"
+cp CHANGELOG.md "$C/Resources/"
 cp fonts/*.ttf "$C/Resources/fonts/"
-# The timers a new user starts with. A Mac that already has ProPre2.0 timers keeps its own.
+# The timers a new user starts with. A Mac that already has ProPre2.0 timers keeps its own. use_my_setup.command makes both.
 [ -f timers.json ] && cp timers.json "$C/Resources/"
+[ -f starter-settings.json ] && cp starter-settings.json "$C/Resources/"
 
-# The app icon is logo.png (1024 x 1024). It is a picture of logo.svg.
-if [ -f logo.png ]; then
-  ICONSET="$TMP/AppIcon.iconset"
-  mkdir "$ICONSET"
+# Pictures of 1024 x 1024 become Mac icons: the app (logo.svg) and .proprev2 files (installer/art/bundle.svg)
+make_icon() {
+  local set="$TMP/$2.iconset" s
+  mkdir "$set"
   for s in 16 32 128 256 512; do
-    sips -z $s $s logo.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
-    sips -z $((s * 2)) $((s * 2)) logo.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+    sips -z $s $s "$1" --out "$set/icon_${s}x${s}.png" >/dev/null
+    sips -z $((s * 2)) $((s * 2)) "$1" --out "$set/icon_${s}x${s}@2x.png" >/dev/null
   done
-  iconutil -c icns "$ICONSET" -o "$C/Resources/AppIcon.icns" || echo "Could not use logo.png as the icon."
-fi
+  iconutil -c icns "$set" -o "$C/Resources/$2.icns" || echo "Could not use $1 as an icon."
+}
+make_icon logo.png AppIcon
+make_icon installer/art/bundle.png Bundle
 
 xattr -cr "$APP"
 codesign --force --sign - "$C/Helpers/propre-output" && codesign --force --sign - "$APP" \

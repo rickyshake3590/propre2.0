@@ -1,0 +1,35 @@
+import sys,time,json,subprocess,os,shutil,urllib.request
+from playwright.sync_api import sync_playwright
+R,T=sys.argv[1:3]; f=0; d=T+'/cs'; shutil.rmtree(d,ignore_errors=True); os.makedirs(d); U='http://127.0.0.1:3320/'
+def ok(n,c,x=''):
+    global f; f+=not c; print('PASS' if c else 'FAIL',n,'' if c else str(x)[:400])
+mk=lambda i,n,t='countdown',**k:{'id':i,'name':n,'duration_seconds':0 if t=='countup' else 600,'type':t,'service_id':1,'size':'large','position':'middle-center','colour':'white','show_title':0,**k}
+json.dump({'timers':[mk(1,'Down'),mk(2,'Up','countup'),mk(3,'Altar','altar-call'),mk(4,'Other')],'services':[{'id':1,'name':'One'}]},open(d+'/timers.json','w'))
+p=subprocess.Popen(['perl',R+'/server.pl'],env={**os.environ,'PROPRE_PORT':'3320','PROPRE_HOST':'127.0.0.1','PROPRE_DATA':d+'/timers.json','PROPRE_LINK_DATA':d+'/l','PROPRE_OUTPUT_DATA':d+'/o','PROPRE_REMOTE_DATA':d+'/r'},stdout=subprocess.DEVNULL); time.sleep(.8)
+def call(path,body): return json.load(urllib.request.urlopen(urllib.request.Request(U+'api/'+path,data=json.dumps(body).encode(),headers={'Content-Type':'application/json'})))
+try:
+  with sync_playwright() as w:
+    b=w.chromium.launch(); er=[]; g=b.new_page(viewport={'width':1440,'height':1300}); g.on('pageerror',lambda e:er.append(str(e))); g.set_default_timeout(3000); g.route('**/api/output*',lambda r:r.abort()); g.goto(U); time.sleep(1)
+    run=lambda i:g.evaluate('i=>!!runtime[i].isRunning',i); card=lambda i:(g.locator(f'.preview-card[data-id="{i}"] .scene').click(),time.sleep(.35)); tm=lambda n:[t for t in json.load(urllib.request.urlopen(U+'api/timers')) if t['name']==n][0]
+    def edit(i,on,**k):
+        g.click('#tab-edit'); g.select_option('#edit-pick',str(i),force=True); time.sleep(.2); was=g.is_checked('#e-click-start'); g.set_checked('#e-click-start',on); g.click('#edit-form button[type=submit]'); time.sleep(.5); return was
+    card(1); ok('countdown waits, as before',not run(1)); card(2); ok('count up starts, as before',run(2)); card(3); ok('altar call starts, as before',run(3)); g.evaluate('stopTimer&&0'); card(4)
+    ok('edit shows off for countdown',edit(1,True)==False); ok('saved',tm('Down')['click_start']==1); ok('saving starts nothing',not run(1)); card(1); ok('now a click starts it',run(1)); g.screenshot(path=T+'/c1.png',full_page=True)
+    e=g.evaluate('getElapsed(1)'); card(4); card(1); ok('click again: runs on',run(1) and g.evaluate('getElapsed(1)')>e); g.evaluate('pauseTimer(1)'); time.sleep(.2); e=g.evaluate('getElapsed(1)'); card(4); card(1); ok('paused: resumes',run(1) and abs(g.evaluate('getElapsed(1)')-e)<.8)
+    g.evaluate('pauseTimer(3);stopTimer(3)'); time.sleep(.3); ok('edit shows on for altar',edit(3,False)==True); card(4); card(3); ok('altar waits now',not run(3)); g.evaluate('startTimer(3)'); ok('start still works',run(3))
+    g.keyboard.press('Meta+z'); time.sleep(.6); ok('undo',tm('Altar')['click_start']==1); 
+    # type change gives the usual
+    g.select_option('#edit-pick','4',force=True); time.sleep(.2); g.select_option('#e-type','countup',force=True); g.evaluate("document.getElementById('e-type').dispatchEvent(new Event('change',{bubbles:true}))"); ok('type change: usual for the type',g.is_checked('#e-click-start')); g.click('#edit-revert') if g.locator('#edit-revert').is_enabled() else None
+    # create + templates
+    g.click('#tab-create')
+    for n,want in(('Sermon',False),('ALTAR CALL',True),('Count up',True),('3MOF',False)):
+        g.locator('.template',has_text=n).first.click(); ok('template '+n,g.is_checked('#f-click-start')==want)
+    g.locator('.template',has_text='Sermon').first.click(); g.check('#f-click-start'); g.fill('#f-name','Quick'); g.click('#create-form button[type=submit]'); time.sleep(.6); q=tm('Quick'); ok('created with it',q['click_start']==1); ok('form is off again',not g.is_checked('#f-click-start')); card(4); card(q['id']); ok('and starts',run(q['id']))
+    g.click('#template-edit'); time.sleep(.3); g.locator('.tm-row',has_text='Sermon').first.locator('[data-do=edit]').click(); time.sleep(.2); ok('template form: off',not g.is_checked('#tm-click')); g.check('#tm-click'); g.screenshot(path=T+'/c2.png'); g.click('#tm-save'); time.sleep(.2); g.keyboard.press('Escape'); time.sleep(.2); g.locator('.template',has_text='Sermon').first.click(); ok('changed template',g.is_checked('#f-click-start'))
+    # copy and file
+    g.evaluate(f"Clip.pick({q['id']}),Clip.copy(null),void Clip.paste()"); time.sleep(.6); ok('copy keeps it',tm('Quick (copy)')['click_start']==1)
+    # phone
+    code=call('remote/code',{}).get('code'); key=call('remote/pair',{'code':code,'name':'P'})['key']; g.evaluate('stopTimer(1)'); g.evaluate('pauseTimer(1);stopTimer(1)'); time.sleep(.4); g.evaluate('selectTimer(4)'); time.sleep(.4); call('remote/do',{'key':key,'action':'show','id':'1'}); time.sleep(.4); ok('phone starts it too',run(1)); 
+    g.reload(); time.sleep(.8); ok('kept',g.evaluate('timers.find(t=>t.id===1).click_start')==1); ok('no errors',not er,er); b.close()
+finally: p.terminate()
+print('fails',f)

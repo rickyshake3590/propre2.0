@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
   <title>ProPre2.0</title>
-  <welcome file="welcome.html"/>
+  <background file="side.tiff" alignment="bottomleft" scaling="none"/>
+    <background-darkAqua file="side.tiff" alignment="bottomleft" scaling="none"/>
+    <welcome file="welcome.html"/>
   <conclusion file="done.html"/>
   <options customize="never" require-scripts="false" hostArchitectures="x86_64,arm64"/>
   <domains enable_localSystem="true"/>

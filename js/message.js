@@ -55,9 +55,6 @@ const Message = (function () {
     $(p + '-text').hidden = !on;
     $(p + '-text').required = on;
     $(p + '-type').closest('.pair').hidden = on;
-    // The small timer inside a big one is always a timer
-    const t = p === 'e' ? timers.find(x => x.id === editorId) : null;
-    $(p + '-message-line').hidden = !!(t && hostOf(t));
     if (p === 'f') {
       $('f-name').required = !on;
       $('f-name').placeholder = on ? 'Same as the message' : '';
@@ -78,7 +75,7 @@ const Message = (function () {
       const old = before[p];
       before[p] = {
         type: type.value, length: v('duration').value, title: v('title').value, text: v('text').value, clock: v('show-current-time').checked, colour: colourOf(p + '-colour', p + '-colour-picker'),
-        layout: document.querySelector(`input[name="${p}-layout"]:checked`).value, inset: p === 'e' ? $('e-inset').value : ''
+        layout: Layout.mode(p), inset: p === 'e' ? $('e-inset').value : ''
       };
       v('text').value = (old && old.typed) || v('text').value || v('title').value;   // what was typed as the title is kept
       Layout.set(p, 'big');

@@ -8,11 +8,28 @@
   <key>CFBundleExecutable</key><string>ProPre2.0</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>2.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>2.12</string>
+  <key>CFBundleVersion</key><string>14</string>
+  <key>ProPreUpdateRepo</key><string>rickyshake3590/propre2.0</string>
+  <key>ProPreUpdateKey</key><string>tVWyZz9kwOrkjuY/V9viZK3iviLbdtO4jNqYD79Rqzg=</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSHumanReadableCopyright</key><string>Timers for the big screen</string>
+  <key>UTExportedTypeDeclarations</key><array><dict>
+    <key>UTTypeIdentifier</key><string>com.propre.timers.bundle</string>
+    <key>UTTypeDescription</key><string>ProPre2.0 Timers</string>
+    <key>UTTypeConformsTo</key><array><string>public.data</string><string>public.content</string></array>
+    <key>UTTypeIconFile</key><string>Bundle</string>
+    <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>proprev2</string></array></dict>
+  </dict></array>
+  <key>CFBundleDocumentTypes</key><array><dict>
+    <key>CFBundleTypeName</key><string>ProPre2.0 Timers</string>
+    <key>CFBundleTypeRole</key><string>Editor</string>
+    <key>CFBundleTypeIconFile</key><string>Bundle</string>
+    <key>LSHandlerRank</key><string>Owner</string>
+    <key>LSItemContentTypes</key><array><string>com.propre.timers.bundle</string></array>
+  </dict></array>
   <key>NSLocalNetworkUsageDescription</key><string>ProPre2.0 uses this to find your other Mac and keep the timers on both the same. You do not need it with one Mac.</string>
   <key>NSBonjourServices</key><array><string>_propre._tcp</string><string>_propre-check._tcp</string></array>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>

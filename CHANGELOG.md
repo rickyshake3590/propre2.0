@@ -1,0 +1,35 @@
+# What's new in ProPre2.0
+
+One part for each version, the newest first. The part of a version is also shown in the app (Settings > Updates & help) and is the text of its release on GitHub (`make_update.command` takes it from here).
+
+## 2.12 (30 December 2026)
+
+### New in this version
+- **Updates from inside the app.** Press Update now, and ProPre2.0 downloads the new version, checks it, changes places and opens again. No more "Open Anyway" for updates.
+- **You choose.** Two switches in Settings > Updates & help: "Tell me about updates" (on) and "Install when I quit" (off). Nothing is ever installed while you are using the app, and never while a timer runs.
+- **Safe updates.** Every update is signed. A damaged or fake file is refused, and if a new version does not work, the old one comes back by itself. Your slides are not touched.
+- **Quick tour.** The first time you open ProPre2.0, it shows the main buttons and lets you try them. Skip it at any step, or see it again from Settings or the Help menu.
+- **A better start.** A new Mac starts with two ready-made services: 3MOF, 5MOF, segments, sermon, altar call and count up. Macs that already have slides keep their own.
+- **Editing a live slide is smooth.** What you save fades in on the big screen, also when the time itself changes.
+- **Your timer keeps its time.** Adding a clock, title or colour never touches a running timer. If you change its length, ProPre2.0 asks: keep going, or start again? On the phone too.
+- **Safer on the internet.** Other websites open on the same Mac can no longer send anything to ProPre2.0.
+
+### New since the last version on GitHub
+- **A real Mac app**, with its own installer. For Intel and Apple silicon, macOS 13 or newer. The Mac stays awake while it is open.
+- **The big screen** fills the projector or TV by itself, comes back after a loose cable, and never covers your controls. You can choose the screen, resolution and frame rate.
+- **Mirror.** No second screen? The Mac itself becomes the timer. Press Esc or the X in the corner to leave.
+- **Phone remote.** Scan a code and use your phone or iPad: show slides, start and pause, add or take off minutes, make and edit slides, and Undo. It cannot delete anything. It can go on the Home Screen like an app.
+- **Two Macs together.** Link two Macs with a network cable. Both show the same thing, and either one can take over.
+- **Crossfades** between all slides, with a time you can set. Never through black.
+- **Services, groups and colours** to keep slides in order. Drag to arrange them, and copy, cut and paste.
+- **More kinds of slides:** message, altar call, small timer in the corner, small timer inside a big one, and a clock on any slide.
+- **After 0:00** a countdown can stop, count up in red, or go to another slide.
+- **Black out** the big screen with one button. Timers keep running.
+- **Undo and redo** (Command-Z), keys for slides that you can change, and your own templates.
+- **Export and import** slides in one file.
+- **Nothing gets lost.** Slides save by themselves. After a crash or sleep, the timer goes on where it should be. Quit asks about changes that are not saved.
+
+### Good to know
+- Version 2.11 and older cannot update themselves. Install 2.12 with the installer once. After that, updates come from the app.
+- The first time on a Mac, macOS still asks you to press Open Anyway, because the app is not registered with Apple.
+- After an update, macOS may ask again if ProPre2.0 may find devices on your local network. Press Allow if you link two Macs.

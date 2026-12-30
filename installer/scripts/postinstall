@@ -1,0 +1,6 @@
+#!/bin/sh
+# The installer runs as the system. The app is given to the person who installed it, so that it can update itself later.
+who="$(stat -f %Su /dev/console)"
+app="$2/ProPre2.0.app"
+[ -d "$app" ] && [ -n "$who" ] && [ "$who" != root ] && [ "$who" != _mbsetupuser ] && chown -R "$who" "$app"
+exit 0

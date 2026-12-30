@@ -10,7 +10,7 @@ const Sync = (function () {
   let serverMode = false;
   let applying = false;      // while taking changes from elsewhere
 
-  let standby = false;       // this Mac only follows the other one (see the LIVE / STANDBY button)
+  let carried = false;       // the app closed by itself, and went on where it was
 
   const live = () => {
     const shown = getShownTimer();
@@ -46,6 +46,7 @@ const Sync = (function () {
   function apply(answer) {
     applying = true;
     try {
+      if (answer.services) Services.set(answer.services);
       if (answer.timers) {
         // Kept as the same objects, because an edit that is being saved may be holding one
         const old = new Map(timers.map(t => [t.id, t]));
@@ -92,8 +93,6 @@ const Sync = (function () {
       while (again) {
         again = false;
         const mark = fingerprint();
-        // On standby the only change here is a countdown reaching 0, which the other Mac sees for itself
-        if (standby && sent !== null) sent = mark;
         const changed = sent !== null && mark !== sent;
         let answer;
         if (changed || key === '') {
@@ -102,7 +101,8 @@ const Sync = (function () {
         } else {
           answer = await Store.sync({ session_key: key, timers_version: timersVersion });
         }
-        if (answer.link) standby = !answer.link.live;
+        Fade.set(answer.fade);
+        if (answer.carried) carried = true;
         if (answer.link) window.dispatchEvent(new CustomEvent('propre-link', { detail: answer.link }));
         const clicked = fingerprint() !== mark;    // something was pressed here while waiting for the answer
         if (answer.taken) { again = clicked; continue; }
@@ -136,8 +136,9 @@ const Sync = (function () {
       if (serverMode) step();
       else if (started) Store.setLive(live()).catch(() => {});
     },
-    // Called when the button is pressed, so the change applies before the next answer from the server
-    setStandby(on) { standby = on; if (on) sent = fingerprint(); },
+    // New slides and services that came as the answer to a button
+    take: answer => apply({ timers: answer.timers, services: answer.services }),
+    carried: () => carried,
     typingElsewhere: () => applying && typingInEditor(),
     async start() {
       serverMode = (await Store.mode()) === 'server';

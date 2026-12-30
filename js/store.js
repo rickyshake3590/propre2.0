@@ -8,6 +8,7 @@
   const TIMERS_KEY = 'propre_timers';
   const NEXT_ID_KEY = 'propre_next_id';
   const LIVE_KEY = 'propre_live';
+  const UNDO_KEY = 'propre_undo';
 
   // Decide the mode once: /api/live only exists when server.pl is running
   let serverMode = false;
@@ -15,9 +16,10 @@
     .then(res => { serverMode = res.ok; })
     .catch(() => { serverMode = false; });
 
-  async function http(method, url, body) {
+  async function http(method, url, body, limit) {
     const res = await fetch(url, {
       method,
+      signal: limit ? AbortSignal.timeout(limit) : undefined,
       cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined
@@ -32,11 +34,16 @@
     createTimer: payload => http('POST', '/api/timers', payload),
     updateTimer: (id, payload) => http('PUT', `/api/timers/${id}`, payload),
     deleteTimer: id => http('DELETE', `/api/timers/${id}`),
-    importTimers: (timers, replace) => http('POST', '/api/timers/import', { timers, replace }),
+    importTimers: (timers, replace, services, service_id, into) => http('POST', '/api/timers/import', { timers, replace, services, service_id, into }),
+    // Copy, cut, paste and delete of one or more slides. action: paste, move, delete, restore or undo
+    changeSlides: (action, payload) => http('POST', `/api/timers/${action}`, payload),
+    // action: add, rename, duplicate, left, right or delete
+    services: body => http('POST', '/api/services', body),
     getLive: () => http('GET', '/api/live'),
-    setLive: state => http('POST', '/api/live', state),
+    // These two run all the time, one after another. Without a limit, one lost answer would stop them for good.
+    setLive: state => http('POST', '/api/live', state, 2000),
     network: () => http('GET', '/api/network'),
-    sync: have => http('POST', '/api/session', have),
+    sync: have => http('POST', '/api/session', have, 2000),
     // action: start, join, leave, send or fetch
     link: (action, payload) => http('POST', `/api/link/${action}`, payload || {}),
     getOutput: () => http('GET', '/api/output'),
@@ -97,8 +104,10 @@
         show_title: payload.show_title ? 1 : 0,
         show_current_time: payload.show_current_time ? 1 : 0,
         count_over: payload.count_over ? 1 : 0,
+        click_start: (payload.click_start ?? ['countup', 'altar-call'].includes(payload.type)) ? 1 : 0,
         text: String(payload.text || '').trim(),
         inset_id: null,
+        then_id: null,
         inset_position: 'bottom-right',
         inset_size: 'small',
         highlight: payload.highlight || '',
@@ -151,11 +160,13 @@
       if ('inset_position' in payload) timer.inset_position = payload.inset_position;
       if ('highlight' in payload) timer.highlight = payload.highlight || '';
       if ('group_name' in payload) timer.group_name = payload.group_name || '';
+      if ('hot_key' in payload) timer.hot_key = payload.hot_key || '';
       if ('inset_size' in payload) timer.inset_size = payload.inset_size;
       if ('position' in payload) timer.position = payload.position;
       if ('size' in payload) timer.size = payload.size;
       if ('colour' in payload) timer.colour = colourValue(payload.colour);
       if ('show_title' in payload) timer.show_title = payload.show_title ? 1 : 0;
+      if ('click_start' in payload) timer.click_start = payload.click_start ? 1 : 0;
       if ('count_over' in payload) timer.count_over = payload.count_over ? 1 : 0;
       if ('show_current_time' in payload) timer.show_current_time = payload.show_current_time ? 1 : 0;
       timer.updated_at = new Date().toISOString();
@@ -170,6 +181,25 @@
       // A big timer whose small timer was deleted simply has none now
       remaining.forEach(t => { if (t.inset_id === id) t.inset_id = null; });
       write(TIMERS_KEY, remaining);
+    },
+
+    async changeSlides(action, body) {
+      if (action === 'delete') {
+        const before = read(TIMERS_KEY, []);
+        write(UNDO_KEY, before);
+        const left = before.filter(t => !body.ids.includes(t.id)).map(t => ({ ...t, inset_id: body.ids.includes(t.inset_id) ? null : t.inset_id }));
+        write(TIMERS_KEY, left);
+        return { ids: body.ids, token: 'last', timers: left };
+      }
+      if (action === 'restore') {
+        const back = read(UNDO_KEY, null);
+        if (!back) throw new Error('This can no longer be undone.');
+        write(TIMERS_KEY, back);
+        write(UNDO_KEY, null);
+        return { ids: [], timers: back };
+      }
+      if (action === 'undo') { write(TIMERS_KEY, body.timers); return { timers: body.timers }; }
+      throw new Error('Copy and paste need the ProPre2.0 app.');
     },
 
     // Elapsed time keeps advancing while running, so it is computed from the stored stamp
@@ -199,6 +229,7 @@
 
     // Choosing a screen needs the output window, which only the server version has
     async sync() { return {}; },
+    async services() { throw new Error('Services need the ProPre2.0 app.'); },
     async link() { return null; },
     async getOutput() { return null; },
     async setOutput() { return null; }
@@ -215,15 +246,17 @@
     createTimer: (...args) => call('createTimer', ...args),
     updateTimer: (...args) => call('updateTimer', ...args),
     deleteTimer: (...args) => call('deleteTimer', ...args),
-    importTimers: async (timers, replace) => {
+    changeSlides: (...args) => call('changeSlides', ...args),
+    importTimers: async (...args) => {
       await ready;
       if (!serverMode) throw new Error('Import needs the ProPre2.0 app.');
-      return serverStore.importTimers(timers, replace);
+      return serverStore.importTimers(...args);
     },
     getLive: (...args) => call('getLive', ...args),
     setLive: (...args) => call('setLive', ...args),
     network: (...args) => call('network', ...args),
     sync: (...args) => call('sync', ...args),
+    services: (...args) => call('services', ...args),
     link: (...args) => call('link', ...args),
     getOutput: (...args) => call('getOutput', ...args),
     setOutput: (...args) => call('setOutput', ...args)

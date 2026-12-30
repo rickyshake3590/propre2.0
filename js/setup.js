@@ -37,7 +37,7 @@
         }
         return status('bad', 'No second screen found. Connect it and turn it on. This page updates by itself.') +
           `<p>Is it connected, but showing the same picture as this Mac? Choose <b>Extended display</b> instead of mirroring in Displays.</p>
-           <div class="setup-row">${button('displays', 'Open Displays settings')}</div><p>You can also do this later.</p>`;
+           <div class="setup-row">${button('displays', 'Open Displays settings')}</div><p>No second screen? This Mac can show the timer itself: later, choose <b>Mirror</b> in Settings.</p>`;
       }
     },
     network: {
@@ -69,18 +69,14 @@
         const said = $('bundle-note').textContent;
         return status('ok', timers.length ? `You have ${count(timers.length)}.` : 'You have no timers. Make your first one in the Create tab.') +
           (said ? `<p>${escapeHtml(said)}</p>` : '') +
-          `<p>Moving from another Mac? There, open the gear and press <b>Export timers</b>. Then import that file here.</p>
-           <div class="setup-row">${button('import', 'Import a timer file')}${fresh && timers.length ? button('empty', 'Start with no timers') : ''}</div>`;
+          `<p>Moving from another Mac? There, choose <b>File</b>, then <b>Export Slides</b>. Then import that file here.</p>
+           <div class="setup-row">${button('import', 'Import a slide file')}${fresh && timers.length ? button('empty', 'Start with no slides') : ''}</div>`;
       }
     },
     done: {
-      title: 'You are ready',
+      title: 'You\'re in 🎉',
       why: '',
-      draw: async () => `<ul class="setup-tips">
-          <li><b>Click a box</b> to put that timer on the big screen.</li>
-          <li><b>Press play</b> in Timer Controls to start it.</li>
-          <li><b>Right-click a box</b> for colours, groups and more.</li>
-          <li><b>The gear</b> has the screen settings, linking, export and this guide.</li></ul>`
+      draw: async () => '<p>Quick tour? A few tiny steps, zero boring lecture. You get to press things.</p>'
     }
   };
 
@@ -113,8 +109,8 @@
     $('setup-why').textContent = step.why;
     $('setup-body').innerHTML = '';
     $('setup-back').hidden = at === 0;
-    $('setup-skip').hidden = at === steps.length - 1;
-    $('setup-next').textContent = at === steps.length - 1 ? 'Start using ProPre2.0' : 'Next';
+    $('setup-skip').textContent = at === steps.length - 1 ? 'Skip the tour' : 'Skip setup';
+    $('setup-next').textContent = at === steps.length - 1 ? 'Show me around' : 'Next';
     $('setup-title').focus();
     draw();
   }
@@ -130,17 +126,20 @@
     poller = setInterval(draw, 700);
   }
 
-  function close(done) {
+  function close(done, tour) {
     clearInterval(poller);
     guide.hidden = true;
     behind(false);
     if (done) mac('done').catch(() => {});
+    if (tour) Tour.start();
   }
 
   function openGear(section) {
     close(true);
-    if ($('output-panel').hidden) $('output-gear').click();
-    if (section) $(section).scrollIntoView({ block: 'start' });
+    if (fresh) {   // the tour comes when the settings are closed
+      const wait = setInterval(() => { if ($('output-panel').hidden) { clearInterval(wait); Tour.start(); } }, 400);
+    }
+    SettingsPanel.openAt(section);
   }
 
   const ACTS = {
@@ -150,11 +149,11 @@
     network: () => mac('network'),
     again: () => mac('again'),
     test: () => Store.setOutput('test', { on: true }),
-    gear: () => openGear(),
+    gear: () => openGear('out-screen'),
     link: () => openGear('link-section'),
     import: () => $('bundle-import').click(),
     empty: async () => {
-      if (!(await askConfirm('This removes the example timers.', { title: 'Start with no timers?', confirmLabel: 'Remove them', danger: true }))) return;
+      if (!(await askConfirm('This removes the example slides.', { title: 'Start with no slides?', confirmLabel: 'Remove them', danger: true }))) return;
       for (const t of [...timers]) await deleteTimer(t.id);
       await fetchTimers();
     }
@@ -173,9 +172,9 @@
     }
     b.disabled = false;
   });
-  $('setup-next').addEventListener('click', () => (at === steps.length - 1 ? close(true) : go(at + 1)));
+  $('setup-next').addEventListener('click', () => (at === steps.length - 1 ? close(true, true) : go(at + 1)));
   $('setup-back').addEventListener('click', () => go(at - 1));
-  $('setup-skip').addEventListener('click', () => close(true));
+  $('setup-skip').addEventListener('click', () => close(true, fresh && at < steps.length - 1));   // a new Mac still gets the tour, which has its own Skip
   $('setup-open').addEventListener('click', () => { $('out-close').click(); open(); });
 
   window.Setup = { open };

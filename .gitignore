@@ -4,3 +4,13 @@ output-settings.json.tmp
 link.json
 link.json.tmp
 timers-before-link-*.json
+# The phones that may control one computer
+remote.json
+remote.json.tmp
+# The crossfade time
+fade.json
+fade.json.tmp
+# Python leaves these behind
+__pycache__/
+# macOS leaves these behind
+.DS_Store

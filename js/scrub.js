@@ -21,7 +21,7 @@ const Scrub = (function () {
   function seek(id, elapsed) {
     const t = find(id);
     const r = runtime[id];
-    if (!t || !r || document.body.classList.contains('on-standby')) return;
+    if (!t || !r) return;
     const before = getShownTimer();
     r.elapsedBase = elapsed;
     r.startedAt = performance.now();
@@ -44,9 +44,9 @@ const Scrub = (function () {
     }
     const elapsed = getElapsed(t.id);
     const bar = isCountdown(t)
-      ? `<input type="range" class="scrub-bar" data-id="${t.id}" min="0" max="${t.duration_seconds}" step="1" value="${Math.floor(elapsed)}"
+      ? `<input type="range" class="scrub-bar" data-id="${t.id}" min="0" max="${t.duration_seconds}" step="any" value="${elapsed}"
           style="--p:${share(t, elapsed)}" title="Drag to move the timer" aria-label="Move ${name}" aria-valuetext="${formatTime(getDisplayValue(t))}">` // Counting up has no end, so there is no bar
-      : `<span class="scrub-space">${runtime[t.id] && runtime[t.id].startedClock ? 'Started ' + runtime[t.id].startedClock : ''}</span>`;
+      : `<span class="scrub-space"></span>`;
     return `<div class="scrub">${bar}<button type="button" class="scrub-jump" data-jump="${t.id}" title="Type a time to jump to" aria-label="Jump ${name} to a time">Jump</button></div>`;
   }
 
@@ -55,7 +55,7 @@ const Scrub = (function () {
     const bar = row.querySelector('.scrub-bar');
     if (!bar || dragging === t.id) return;
     const elapsed = getElapsed(t.id);
-    bar.value = Math.floor(elapsed);
+    bar.value = elapsed;   // not in whole seconds, so the circle stays at the end of the bar on short timers too
     bar.style.setProperty('--p', share(t, elapsed));
   }
 
@@ -110,7 +110,7 @@ const Scrub = (function () {
       if (!t) return;
       const to = target(t, e.target);
       const text = formatTime(t.duration_seconds - to);
-      e.target.style.setProperty('--p', share(t, to));
+      e.target.style.setProperty('--p', share(t, Number(e.target.value)));   // the bar stays with the circle; the button says the exact time
       e.target.setAttribute('aria-valuetext', text);
       const label = e.target.parentElement.querySelector('.scrub-jump');
       label.textContent = '→ ' + text;
@@ -147,6 +147,14 @@ const Scrub = (function () {
     else if (e.target.closest('[data-go]')) go();
   });
   rows.addEventListener('keydown', e => {
+    if (e.target.matches('.scrub-bar')) {      // the arrow keys move one second
+      const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+      if (!by || e.metaKey || e.ctrlKey || e.altKey) return;
+      e.preventDefault();
+      e.target.value = Math.floor(getElapsed(Number(e.target.dataset.id))) + by;
+      e.target.dispatchEvent(new Event('change', { bubbles: true }));
+      return;
+    }
     if (e.target.id !== 'jump-input') return;
     if (e.key === 'Enter') { e.preventDefault(); go(); }
     else if (e.key === 'Escape') { e.preventDefault(); closeJump(); }
