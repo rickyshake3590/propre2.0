@@ -14,3 +14,5 @@ fade.json.tmp
 __pycache__/
 # macOS leaves these behind
 .DS_Store
+# Logs can hold the names of computers
+*.log
