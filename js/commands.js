@@ -57,6 +57,8 @@ const Commands = (function () {
     play: { can: () => !!live(), run: () => Keys.run('play') },
     restart: { can: () => !!live(), run: () => Keys.run('restart') },
     output: { run: () => $('output-switch').click() },
+    screen: { can: () => BigScreen.can(), run: () => BigScreen.toggle() },
+    days: { run: () => Days.open() },
     mirror: { key: 'm', shift: true, run: () => Cover.set(!Cover.on()) },
     link: { can: () => !$('live-switch').hidden, run: () => $('live-switch').click() },
     sync: { can: () => $('link-chip').classList.contains('can-sync'), run: () => $('link-chip').click() },
@@ -67,7 +69,7 @@ const Commands = (function () {
     usual: { key: '0', run: () => $('slide-size').dispatchEvent(new Event('dblclick')) },
     keys: { key: '/', run: () => SettingsPanel.openAt('key-section') }
   };
-  const PANEL = ['save', 'linkSettings', 'keys', 'output', 'link', 'bigger', 'smaller', 'usual'];   // the settings may stay open
+  const PANEL = ['save', 'linkSettings', 'keys', 'output', 'screen', 'days', 'link', 'bigger', 'smaller', 'usual'];   // the settings may stay open
 
   // byKey: a key was pressed, and not a menu chosen with the mouse
   function run(id, byKey) {
@@ -119,7 +121,8 @@ const Commands = (function () {
       titles: {
         play: t && runtime[t.id].isRunning ? 'Pause Timer' : t && runtime[t.id].isPaused ? 'Resume Timer' : 'Start Timer',
         mirror: Cover.on() ? 'Exit Full Screen on This Mac' : 'Mirror on This Mac',
-        output: outputOff ? 'Turn Output On' : 'Turn Output Off',
+        output: BigScreen.closed() ? 'Open Big Screen' : outputOff ? 'Turn Output On' : 'Turn Output Off',
+        screen: BigScreen.closed() ? 'Open Big Screen' : 'Close Big Screen',
         link: document.body.classList.contains('on-standby') ? 'Link This Mac' : 'Unlink This Mac',
         side: document.body.classList.contains('no-side') ? 'Show Create and Edit' : 'Hide Create and Edit',
         duplicate: 'Duplicate' + many, delete: 'Delete' + many

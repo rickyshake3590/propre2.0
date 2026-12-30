@@ -16,3 +16,9 @@ __pycache__/
 .DS_Store
 # Logs can hold the names of computers
 *.log
+# Copies of the slides on this computer
+Backups/
+timers-before-*.json
+timers.before-*.json
+timers.last-good.json
+timers.damaged-*.json

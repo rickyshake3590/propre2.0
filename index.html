@@ -517,6 +517,18 @@
   .modal-actions .btn-danger:hover { background: #dc2626; }
 
   /* Right-click menu */
+  .out-menu { position: fixed; z-index: 1000; padding: 5px; border: 1px solid var(--card-border); border-radius: 10px; background: var(--raised); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); }
+  .out-menu[hidden] { display: none; }
+  .out-menu button { display: block; width: 100%; padding: 9px 14px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+  .out-menu button:hover:not(:disabled), .out-menu button:focus-visible { background: var(--raised-hover); }
+  .out-menu button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .days-list { max-height: 330px; overflow-y: auto; margin-top: 10px; font-size: 13px; color: var(--text-dim); }
+  .day-row { display: flex; align-items: center; gap: 12px; padding: 9px 2px; border-top: 1px solid var(--card-border); }
+  .day-row:first-child { border-top: 0; }
+  .day-row span { flex: 1; min-width: 0; }
+  .day-row b { display: block; color: var(--text); font-size: 14px; }
+  .day-row small { display: block; margin-top: 2px; font-size: 12px; }
+  .day-row .btn { flex: none; width: auto; min-width: 104px; margin: 0; }
   #ctx-menu {
     position: fixed; z-index: 1000; display: none; min-width: 170px;
     background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 6px;
@@ -1027,7 +1039,7 @@
     <button type="button" class="set-tab" id="set-tab-screen" role="tab" aria-selected="true" aria-controls="set-screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="1.5"/><path d="M8.5 20h7M12 16.5V20"/></svg><span>Big screen</span></button>
     <button type="button" class="set-tab" id="set-tab-templates" role="tab" aria-selected="false" aria-controls="set-templates" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="6" rx="1.5"/><rect x="3.5" y="14" width="7" height="6" rx="1.5"/><rect x="13.5" y="14" width="7" height="6" rx="1.5"/></svg><span>Templates</span></button>
     <button type="button" class="set-tab" id="set-tab-keys" role="tab" aria-selected="false" aria-controls="set-keys" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10.2 10h.01M13.8 10h.01M17.5 10h.01M8 14h8"/></svg><span>Keys</span></button>
-    <button type="button" class="set-tab is-first" id="set-tab-files" role="tab" aria-selected="false" aria-controls="set-files" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v11M8 7l4-3.5L16 7M4 14v5a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-5"/></svg><span>Export &amp; import</span></button>
+    <button type="button" class="set-tab is-first" id="set-tab-files" role="tab" aria-selected="false" aria-controls="set-files" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v11M8 7l4-3.5L16 7M4 14v5a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-5"/></svg><span>Slides &amp; backups</span></button>
     <button type="button" class="set-tab" id="set-tab-link" role="tab" aria-selected="false" aria-controls="set-link" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="8" height="6" rx="1"/><rect x="13.5" y="13" width="8" height="6" rx="1"/><path d="M6.5 11v5h7M17.5 13V8h-7"/></svg><span>Link to a Mac</span></button>
     <button type="button" class="set-tab" id="set-tab-phone" role="tab" aria-selected="false" aria-controls="set-phone" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/></svg><span>Phone remote</span></button>
     <button type="button" class="set-tab is-first" id="set-tab-help" role="tab" aria-selected="false" aria-controls="set-help" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.8 9.6a2.3 2.3 0 1 1 3.2 2.1c-.7.3-1 .8-1 1.6M12 16.4h.01"/></svg><span>Updates &amp; help</span></button>
@@ -1047,6 +1059,7 @@
     <button type="button" data-mode="extend" aria-pressed="true"><svg viewBox="0 0 92 44" aria-hidden="true"><rect class="s" x="3" y="8" width="38" height="26" rx="3"/><path class="l" d="M10 16h12M10 21h18M10 26h9"/><rect class="s is-out" x="51" y="8" width="38" height="26" rx="3"/><text x="70" y="25.5">5:00</text></svg><b>Extend</b><span>Dashboard here, timer on the big screen</span></button>
     <button type="button" data-mode="mirror" aria-pressed="false"><svg viewBox="0 0 92 44" aria-hidden="true"><rect class="s is-out" x="3" y="8" width="38" height="26" rx="3"/><text x="22" y="25.5">5:00</text><rect class="s is-out" x="51" y="8" width="38" height="26" rx="3"/><text x="70" y="25.5">5:00</text></svg><b>Mirror</b><span>Timer fills this Mac too. Esc or X to exit</span></button>
   </div>
+  <div class="day-row" id="screen-close-row"><span><b>Projector for something else?</b><small id="screen-close-state"></small></span><button type="button" class="btn btn-secondary" id="screen-close">Close big screen</button></div>
   <div class="field"><label for="out-screen">Screen</label><select id="out-screen"></select></div>
   <div class="field"><label for="out-size">Resolution</label><select id="out-size"></select></div>
   <div class="field"><label for="out-rate">Frame rate</label><select id="out-rate"></select></div>
@@ -1119,7 +1132,7 @@
 
   </div>
   <div class="set-pane" id="set-files" role="tabpanel" aria-labelledby="set-tab-files" hidden>
-  <h2 class="set-name">Export &amp; import</h2>
+  <h2 class="set-name">Slides &amp; backups</h2>
   <div class="link-section" id="bundle-section" hidden>
     <div class="link-state">Take slides to another computer in one file.</div>
     <div class="file-card">
@@ -1134,6 +1147,12 @@
     </div>
     <input type="file" id="bundle-file" accept=".proprev2,.json" hidden>
     <div class="output-note" id="bundle-note" role="status"></div>
+  </div>
+  <div class="link-section" id="days-section" hidden>
+    <div class="panel-title">Go back to an earlier day</div>
+    <div class="link-state">ProPre2.0 keeps your slides from the last 14 days you changed something.</div>
+    <div class="output-note" id="days-note" role="status"></div>
+    <div class="days-list" id="days-list"></div>
   </div>
 
   </div>
@@ -1346,7 +1365,7 @@
           <div id="live-content" style="display:none;"></div>
         </div>
       </div>
-      <div class="off-note" id="off-note" role="status" hidden><b>Output is off</b>The big screen is black. Timers keep running.</div>
+      <div class="off-note" id="off-note" role="status" hidden><b></b><span></span></div>
     </div>
 
     <div class="control-list">
@@ -1449,6 +1468,7 @@
 </dialog>
 <div class="ctx-list" id="service-menu" hidden></div>
 <div class="ctx-list" id="paste-menu" hidden></div>
+<div class="out-menu" id="output-menu" hidden><button type="button" id="output-menu-close">Close big screen</button></div>
 <div id="ctx-menu">
   <div class="swatches" id="ctx-swatches"></div>
   <div class="ctx-item" id="ctx-show"></div>
@@ -3618,14 +3638,17 @@ function putText(el, text) {
 }
 
 function renderOutputSwitch() {
-  const b = document.getElementById('output-switch');
-  b.setAttribute('aria-pressed', String(!outputOff));
-  putText(b.querySelector('b'), outputOff ? 'Output off' : 'Output on');
-  const help = outputOff ? 'The big screen is black. Press to show the slide again.' : 'Press to turn the big screen black. Timers keep running.';
+  const b = document.getElementById('output-switch'), closed = !!window.BigScreen && BigScreen.closed(), hidden = outputOff || closed;
+  b.setAttribute('aria-pressed', String(!hidden));
+  putText(b.querySelector('b'), closed ? 'Screen closed' : outputOff ? 'Output off' : 'Output on');
+  const help = closed ? 'The big screen is closed. Press to open it again.' : outputOff ? 'The big screen is black. Press to show the slide again.' : 'Press to turn the big screen black. Timers keep running.';
   if (b.title !== help) b.title = help;
-  document.getElementById('off-note').hidden = !outputOff;
-  document.getElementById('live-output-box').classList.toggle('is-off', outputOff);
-  document.body.classList.toggle('output-off', outputOff);
+  const note = document.getElementById('off-note');
+  note.hidden = !hidden;
+  putText(note.querySelector('b'), closed ? 'Big screen is closed' : 'Output is off');
+  putText(note.querySelector('span'), closed ? 'The projector shows the desktop. Timers keep running.' : 'The big screen is black. Timers keep running.');
+  document.getElementById('live-output-box').classList.toggle('is-off', hidden);
+  document.body.classList.toggle('output-off', hidden);
 }
 // The header looks like the top of the window, so a double-click on it fills the screen, and another one goes back
 document.querySelector('header').addEventListener('dblclick', e => {
@@ -3633,6 +3656,7 @@ document.querySelector('header').addEventListener('dblclick', e => {
   if (app && !e.target.closest('button')) app.postMessage({ action: 'zoom' });
 });
 document.getElementById('output-switch').addEventListener('click', () => {
+  if (BigScreen.closed()) return BigScreen.set(false);
   outputOff = !outputOff;
   renderOutputSwitch();
   pushLive();
@@ -3842,6 +3866,8 @@ document.addEventListener('DOMContentLoaded', () => {
 <script src="js/logs.js"></script>
 <script src="js/templates.js"></script>
 <script src="js/quit.js"></script>
+<script src="js/big-screen.js"></script>
+<script src="js/days.js"></script>
 <script src="js/commands.js"></script>
 
 </body>

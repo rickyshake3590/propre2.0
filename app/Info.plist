@@ -30,7 +30,7 @@
     <key>LSHandlerRank</key><string>Owner</string>
     <key>LSItemContentTypes</key><array><string>com.propre.timers.bundle</string></array>
   </dict></array>
-  <key>NSLocalNetworkUsageDescription</key><string>ProPre2.0 uses this to find your other Mac and keep the timers on both the same. You do not need it with one Mac.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>ProPre2.0 uses this to find your other Mac and keep the timers on both the same, and so that your phone can find this Mac.</string>
   <key>NSBonjourServices</key><array><string>_propre._tcp</string><string>_propre-check._tcp</string></array>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict>

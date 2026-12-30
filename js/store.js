@@ -48,6 +48,8 @@
     link: (action, payload) => http('POST', `/api/link/${action}`, payload || {}),
     getOutput: () => http('GET', '/api/output'),
     // action: try, keep, undo, identify or test
+    backups: () => http('GET', '/api/backups'),
+    readBackup: id => http('POST', '/api/backups', { id }),
     setOutput: (action, payload) => http('POST', `/api/output/${action}`, payload || {})
   };
 
@@ -232,6 +234,8 @@
     async services() { throw new Error('Services need the ProPre2.0 app.'); },
     async link() { return null; },
     async getOutput() { return null; },
+    async backups() { return []; },
+    async readBackup() { throw new Error('This needs the ProPre2.0 app.'); },
     async setOutput() { return null; }
   };
 
@@ -259,6 +263,8 @@
     services: (...args) => call('services', ...args),
     link: (...args) => call('link', ...args),
     getOutput: (...args) => call('getOutput', ...args),
+    backups: (...args) => call('backups', ...args),
+    readBackup: (...args) => call('readBackup', ...args),
     setOutput: (...args) => call('setOutput', ...args)
   };
 })();

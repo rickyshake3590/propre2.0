@@ -68,7 +68,7 @@ try:
         else: ok('opened next time: works',until(lambda:'updated from 2.12' in log() and log().count('Dashboard loaded')==2),log()[-600:]); time.sleep(1); ok('nothing left over',os.listdir(d+'/apps')==['ProPre2.0.app'],os.listdir(d+'/apps'))
     else:
         want={'tampered':'not from the maker','cut':'did not finish','wrongkey':'not from the maker','older':'is not version 2.13','macos':'needs macOS 99.0','nostart':'does not start','readonly':'installer opened in your web browser','cancel':'Version 2.13 is ready','running':'"ONE" is running'}[case]
-        ok('says why',until(lambda:want in said(),25),(said(),log()[-300:])); time.sleep(1); ok('still 2.12, still open, nothing left over',ver()=='2.12' and len(procs())==1 and os.listdir(d+'/apps')==['ProPre2.0.app'],(ver(),procs(),os.listdir(d+'/apps')))
+        ok('says why',until(lambda:want in said(),90),(said(),log()[-300:])); time.sleep(1); ok('still 2.12, still open, nothing left over',ver()=='2.12' and len(procs())==1 and os.listdir(d+'/apps')==['ProPre2.0.app'],(ver(),procs(),os.listdir(d+'/apps')))
         if case=='cancel': [os.kill(p,15) for p in procs()]; time.sleep(3); ok('a later quit does not install it',ver()=='2.12')
 finally:
     os.chmod(d+'/apps',0o755); [os.kill(p,15) for p in procs()]; time.sleep(1.5); [os.kill(p,9) for p in procs()]

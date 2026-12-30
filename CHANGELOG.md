@@ -11,6 +11,9 @@ One part for each version, the newest first. The part of a version is also shown
 - **Quick tour.** The first time you open ProPre2.0, it shows the main buttons and lets you try them. Skip it at any step, or see it again from Settings or the Help menu.
 - **A better start.** A new Mac starts with two ready-made services: 3MOF, 5MOF, segments, sermon, altar call and count up. Macs that already have slides keep their own.
 - **Editing a live slide is smooth.** What you save fades in on the big screen, also when the time itself changes.
+- **Close big screen.** Need the projector for a video or another program? Right-click the Output button, or use Settings > Big screen. The projector shows the Mac's desktop, and your timers keep running. It only opens again when you press "Screen closed".
+- **Go back to an earlier day.** ProPre2.0 keeps your slides from the last 14 days you changed something, and from before big changes. Settings > Slides & backups > Go back. You can take it back with Command-Z.
+- **A phone icon that lasts.** Phones now use a name for your Mac that never changes, so the Home Screen icon keeps working when the Wi-Fi address changes. If the Wi-Fi does not allow names, the phone uses the number, like before. Phones that are already connected: scan a new code once, then make a new icon.
 - **Your timer keeps its time.** Adding a clock, title or colour never touches a running timer. If you change its length, ProPre2.0 asks: keep going, or start again? On the phone too.
 - **Safer on the internet.** Other websites open on the same Mac can no longer send anything to ProPre2.0.
 

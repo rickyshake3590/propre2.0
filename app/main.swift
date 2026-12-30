@@ -27,6 +27,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     private let network = NetworkCheck()
     private lazy var update = Update(support: support) { DevLog.shared.write($0) }
     // There while a new Mac has not finished the setup guide
+    private lazy var phoneName = PhoneName { DevLog.shared.write($0) }
     private var setupMark: URL { support.appendingPathComponent("setup-not-finished") }
     private var quitting = false
     private var serverReady = false
@@ -331,6 +332,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
 
     func applicationWillTerminate(_ notification: Notification) {
         quitting = true
+        phoneName.stop()
         for process in [output, server] where process?.isRunning == true {
             process?.terminate()
             process?.waitUntilExit()
@@ -435,6 +437,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
             update.leaving(update: request["update"] as? Bool ?? false)
             DispatchQueue.main.async { NSApp.terminate(nil) }
         case "cover": covered(request["on"] as? Bool ?? false)
+        case "phone-name": phoneName.keep(request["name"] as? String ?? "")   // js/phone-remote.js
         case "zoom": window.zoom(nil)   // the header was double-clicked: fill the screen, or go back
         case "network": network.start()
         case "update":
@@ -645,6 +648,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
             .separator(),
             item("Import Slides…", #selector(importTimers), "o", target: self),
             command("export", "Export Slides…"),
+            command("days", "Go Back to an Earlier Day…"),
         ])
         menu("Edit", [
             item("Undo", #selector(undoChange), "z", target: self),
@@ -677,6 +681,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         ])
         menu("Output", [
             command("output", "Turn Output Off"),
+            command("screen", "Close Big Screen"),
             command("mirror", "Mirror on This Mac", "m", [.command, .shift]),
             item("Restart Output Window", #selector(restartOutput), target: self),
             .separator(),

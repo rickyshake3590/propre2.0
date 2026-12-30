@@ -53,12 +53,19 @@
     }));
   }
 
+  // The app gives this Mac a name that a phone can keep (app/PhoneName.swift)
+  function tellName(data) {
+    const app = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.setup;
+    if (app && data.host) app.postMessage({ action: 'phone-name', name: data.host }).catch(() => {});
+  }
+
   // Phones keep the address with the port in it
   async function checkPort() {
-    if (!window.webkit || location.port === '3000' || !location.port) return;
+    if (!window.webkit) return;
     try {
-      const { phones } = await ask('phones');
-      if (phones.length) Toast.show('Another program is using the usual port, so phones cannot find this Mac. Close that program and open ProPre2.0 again, or connect the phone again in Settings > Phone remote.', { seconds: 20 });
+      const data = await ask('phones'), { phones } = data;
+      if (phones.length) tellName(data);
+      if (phones.length && location.port && location.port !== '3000') Toast.show('Another program is using the usual port, so phones cannot find this Mac. Close that program and open ProPre2.0 again, or connect the phone again in Settings > Phone remote.', { seconds: 20 });
     } catch (e) { /* the server is not answering */ }
   }
 
@@ -77,6 +84,7 @@
       const data = await ask('code');
       if (!data.addresses.length) { note('This Mac is not on a network. Turn on Wi-Fi and join the same one as the phone.', true); return; }
       pairing = data;
+      tellName(data);
       count = data.phones.length;
       $('remote-net').replaceChildren(...data.addresses.map((a, i) => new Option(`${a.kind} (${a.ip})`, i)));
       $('remote-net-field').hidden = data.addresses.length < 2;

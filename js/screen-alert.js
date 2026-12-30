@@ -26,9 +26,11 @@
     back = setTimeout(() => { back = null; bar.hidden = true; }, 4000);
   }
 
+  const now0 = d => { const s = d.running && d.status, on = s && (s.screens || []).find(x => x.id === s.output); return on ? on.name : ''; };
   function check(data) {
     QuitCheck.setUnsaved(data.unsaved);
     Cover.take(!!data.cover);
+    BigScreen.take(!!data.closed, now0(data));
     const status = data.running && data.status;
     missing = status ? 0 : missing + 1;
     if (!status && missing < 5) return;
@@ -41,7 +43,7 @@
       lastName = name;
     }
     mine = name;
-    if (status) Cover.screens(name || lastName || (status.mirrored ? 'mirrored by macOS' : ''));
+    if (status) Cover.screens(name || lastName || (data.closed ? 'closed' : '') || (status.mirrored ? 'mirrored by macOS' : ''));
     if (!status) show('is-lost', 'The big screen output is not running. Choose Output > Restart Output Window in the menu bar.');
     else if (!name && !lastName && data.cover) show('', '');   // this Mac is the screen itself
     else if (!name && status.mirrored) show('is-lost', 'The big screen is only mirroring this Mac. In System Settings > Displays, change it to Extended display.');

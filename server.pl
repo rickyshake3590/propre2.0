@@ -67,6 +67,7 @@ my $TEST_SECONDS  = 60;    # the test pattern goes away by itself, in case it is
 my %output = (screen => '', modes => {});
 my ($trial, $trial_ends, $test_ends, $identify) = (undef, 0, 0, 0);
 my ($output_status, $output_seen) = (undef, 0);
+my $closed;  # "Close big screen": the output window is out of sight, for another program. Not saved: ProPre2.0 opens with it open.
 my $cover;   # Mirror: the timer also fills this Mac's own screen. Not saved, so ProPre2.0 never opens with the dashboard covered.
 
 # Link: two Macs that run the same timers. Each has its own full copy, so both carry on if the cable comes out.
@@ -197,7 +198,7 @@ sub watch {
         $seen_now{$k} = $is{$k};
     }
     # Fewer than 24 frames a second on a connected big screen for 5 seconds
-    if ($answers && screen_name() ne '' && defined $st->{fps} && !ref $st->{fps} && $st->{fps} =~ /\A\d+\z/ && $st->{fps} < 24) {
+    if ($answers && !$closed && screen_name() ne '' && defined $st->{fps} && !ref $st->{fps} && $st->{fps} =~ /\A\d+\z/ && $st->{fps} < 24) {
         logit('WARN', "The big screen draws only $st->{fps} frames a second") if ++$seen_now{low} == 5;
     } else { $seen_now{low} = 0; }
     if ($now - $count{since} >= 60) {
@@ -497,7 +498,7 @@ sub write_timers {
     my $spare = last_good() . '.tmp';
     unlink $spare;
     rename $spare, last_good() if -s $DATA && link $DATA, $spare;   # takes no room on the disk
-    if (safe_write($DATA, $text)) { logit('INFO', 'The slides are saved again.') if $unsaved; $unsaved = 0; return; }
+    if (safe_write($DATA, $text)) { keep_day(); logit('INFO', 'The slides are saved again.') if $unsaved; $unsaved = 0; return; }
     warn "Could not save the slides: $write_error. Trying again every 5 seconds.\n" unless $unsaved;
     $unsaved = mono();
 }
@@ -787,6 +788,7 @@ sub output_reply {
         running  => ($output_status && $now - $output_seen < 4 ? JSON::PP::true : JSON::PP::false),
         status   => $output_status,
         cover    => ($cover ? JSON::PP::true : JSON::PP::false),
+        closed   => ($closed ? JSON::PP::true : JSON::PP::false),
         unsaved  => ($unsaved ? JSON::PP::true : JSON::PP::false) });
 }
 
@@ -909,6 +911,59 @@ sub same_timers {
     my @skip = (qw(created_at updated_at uid), $theirs ? () : 'service_id');
     my $flat = sub { $JSON->encode([ map { my %t = %{ out($_) }; delete @t{@skip}; \%t } sort { $a->{id} <=> $b->{id} } @{ $_[0] } ]) };
     return $flat->($x) eq $flat->($y);
+}
+
+# The slides as they were at the last change of each day, for "Go back" in the settings (js/days.js). The last 14 days on which
+# something changed. A real copy, and not a link to the same file, so damage to one never reaches the other.
+my $KEEP_DAYS = 14;
+sub backup_folder { my $f = $DATA; $f =~ s{[^/]*\z}{Backups}; return $f; }
+sub slides_text { return JSON::PP->new->utf8->pretty->canonical->encode({ next_id => 0 + $next_id, services => out_services(), order => [ map { 0 + $_->{id} } ordered_timers() ], timers => [ map { out($_) } @timers ] }); }
+sub keep_day {
+    return unless @timers;   # an empty list never takes the place of a day's slides
+    my $folder = backup_folder();
+    -d $folder or mkdir $folder or return;
+    my $why = $write_error;
+    safe_write("$folder/slides-" . strftime('%Y-%m-%d', localtime()) . '.json', slides_text());
+    $write_error = $why;     # the slides themselves are saved; a copy that failed is tried again at the next change
+    my @days = glob_days($folder);
+    @days = sort @days;
+    unlink "$folder/" . shift @days while @days > $KEEP_DAYS;
+}
+sub glob_days { my ($folder) = @_; opendir(my $dh, $folder) or return; return grep { /\Aslides-\d{4}-\d\d-\d\d\.json\z/ } readdir $dh; }
+
+# id => file, newest first: every day, and the 10 newest copies from before a big change
+sub backup_files {
+    my $folder = backup_folder();
+    (my $base = $DATA) =~ s{.*/}{};
+    $base =~ s/\.json\z//;
+    my %file = map { $_ => "$folder/$_" } glob_days($folder);
+    (my $here = $DATA) =~ s{[^/]*\z}{};
+    if (opendir(my $dh, length $here ? $here : '.')) {
+        my @big = sort { substr($b, -20) cmp substr($a, -20) } grep { /\A\Q$base\E-before-(?:delete|import|link|restore)-\d{8}-\d{6}\.json\z/ } readdir $dh;
+        $file{$_} = $here . $_ for @big > 10 ? @big[0 .. 9] : @big;
+    }
+    return \%file;
+}
+sub read_backup {
+    my ($file) = @_;
+    my $d = eval { open(my $fh, '<:raw', $file) or die; local $/; $JSON->decode(<$fh>) };
+    return ref($d) eq 'HASH' && ref($d->{timers}) eq 'ARRAY' ? $d : undef;
+}
+sub same_slides {
+    my ($d) = @_;
+    my $flat = sub { my ($s, $t) = @_; return $JSON->encode([ $s, map { my %x = %{ out($_) }; delete @x{qw(created_at updated_at uid)}; \%x } sort { $a->{id} <=> $b->{id} } @$t ]); };
+    return $flat->(clean_services($d->{services}) || [], [ grep { $_ } map { norm($_) } @{ $d->{timers} } ]) eq $flat->(clean_services(out_services()) || [], \@timers);
+}
+sub list_backups {
+    my $files = backup_files();
+    my @list;
+    for my $id (keys %$files) {
+        my $d = read_backup($files->{$id}) or next;
+        my ($why) = $id =~ /-before-([a-z]+)-/;
+        push @list, { id => $id, why => $why // '', when => strftime('%Y-%m-%d %H:%M:%S', localtime((stat $files->{$id})[9] || 0)),
+                      slides => 0 + @{ $d->{timers} }, services => ref($d->{services}) eq 'ARRAY' && @{ $d->{services} } ? 0 + @{ $d->{services} } : 1, same => (same_slides($d) ? JSON::PP::true : JSON::PP::false) };
+    }
+    return json_reply(200, [ sort { $b->{when} cmp $a->{when} } @list ]);
 }
 
 # Keeps a dated copy of the timers next to the timers file. False if that failed, and then nothing may be replaced.
@@ -1035,6 +1090,7 @@ sub slide_action {
         my %seen;
         my @list = grep { $_ && $_->{id} > 0 && !$seen{ $_->{id} }++ } map { norm($_) } @{ $body->{timers} };
         return err(400, 'That cannot be undone.') if @list != @{ $body->{timers} };
+        return err(500, 'Your slides could not be backed up, so nothing was changed.') if $body->{keep} && !backup_timers('restore');
         @timers = @list;
         @services = @$tabs;
         for (@timers) { $next_id = $_->{id} + 1 if $_->{id} >= $next_id; }
@@ -1525,17 +1581,20 @@ sub local_addresses {
 
 # A phone can show slides, start, pause, restart and move timers, and add and change slides. It cannot delete anything. It gets its own key by scanning
 # the QR code in the settings. Only a hash of the key is kept, and removing the phone here makes its key useless.
+my $phone_host = '';   # this Mac's own name for phones, such as propre-3f9a.local (app/PhoneName.swift). Never changes.
+our $reached = '';     # the number the phone used, for when the name does not work
 my ($pair_code, $pair_ends) = ('', 0);   # works once, for ten minutes
 my $PAIR_SECONDS = 600;
 
 sub load_remote {
     my $d = eval { open(my $fh, '<:raw', $REMOTE_DATA) or die; local $/; $JSON->decode(<$fh>) };
     return unless ref($d) eq 'HASH' && ref($d->{phones}) eq 'ARRAY';
+    $phone_host = $d->{host} if ($d->{host} // '') =~ /\Apropre-[0-9a-f]{4}\.local\z/;
     @phones = grep { ref($_) eq 'HASH' && ($_->{id} || '') =~ /\A[0-9a-f]{12}\z/ && ($_->{hash} || '') =~ /\A[0-9a-f]{64}\z/ } @{ $d->{phones} };
 }
 
 sub save_remote {
-    return safe_write($REMOTE_DATA, $JSON->encode({ phones => \@phones }), 1);
+    return safe_write($REMOTE_DATA, $JSON->encode({ phones => \@phones, host => $phone_host }), 1);
 }
 
 # The addresses a phone could use, Wi-Fi first
@@ -1568,8 +1627,9 @@ sub remote_admin {
         @phones = grep { $_->{id} ne $id } @phones;
         unless (save_remote()) { @phones = @before; return err(500, 'The phone could not be removed. Try again.'); }
     }
+    $phone_host = 'propre-' . substr(unpack('H*', random_bytes()), 0, 4) . '.local' if $phone_host eq '' && ($what eq 'code' || @phones);
     my $now = mono();
-    return json_reply(200, { %more, waiting => ($pair_code ne '' && $now < $pair_ends ? JSON::PP::true : JSON::PP::false),
+    return json_reply(200, { %more, host => $phone_host, waiting => ($pair_code ne '' && $now < $pair_ends ? JSON::PP::true : JSON::PP::false),
         phones => [ map { { id => $_->{id}, name => $_->{name}, here => ($now - ($phone_seen{$_->{id}} || -99) < 4 ? JSON::PP::true : JSON::PP::false) } } @phones ] });
 }
 
@@ -1919,7 +1979,7 @@ sub remote_state {
                  only => ($only{ $t->{id} } ? 1 : 0),
                  e => 0 + ($run->{e} || 0), r => ($run->{r} ? 1 : 0), p => ($run->{p} ? 1 : 0), small => ($small ? __SUB__->($small, $depth + 1) : undef) };
     };
-    return json_reply(200, { mac => local_hostname(), other => $link->{name}, standby => (standby() ? JSON::PP::true : JSON::PP::false), off => ($live{off} ? JSON::PP::true : JSON::PP::false),
+    return json_reply(200, { mac => local_hostname(), other => $link->{name}, standby => (standby() ? JSON::PP::true : JSON::PP::false), off => ($live{off} ? JSON::PP::true : JSON::PP::false), closed => ($closed ? JSON::PP::true : JSON::PP::false), host => $phone_host, at => $reached,
         shown => ($live{timer} ? $live{timer}{id} : undef), undo => ($step ? { n => 0 + $step->{n}, text => $step->{text} } : undef), services => out_services(), slides => [ map { $brief->($_, 0) } @slides ] });
 }
 
@@ -1960,6 +2020,7 @@ sub route {
             return forbid() unless $local;
             return json_reply(200, [ map { out($_) } @timers ]);
         }
+        if ($path eq '/api/backups') { return $local ? list_backups() : forbid(); }
         if ($path eq '/api/stats') {
             return forbid() unless $local;
             return json_reply(200, stats());
@@ -2017,13 +2078,15 @@ sub route {
         if ($path eq '/api/output/status') {   # from the output window, twice a second
             ($output_status, $output_seen) = ($body, mono());
             $cover //= $body->{cover} ? 1 : 0;   # only the server was started again: the output window knows
+            $closed //= $body->{closed} ? 1 : 0;
             my $use = output_now();
-            return json_reply(200, { %$use, cover => ($cover ? JSON::PP::true : JSON::PP::false), identify => 0 + $identify,
+            return json_reply(200, { %$use, closed => ($closed ? JSON::PP::true : JSON::PP::false), cover => ($cover ? JSON::PP::true : JSON::PP::false), identify => 0 + $identify,
                                      test => ($test_ends > $output_seen ? JSON::PP::true : JSON::PP::false) });
         }
         if ($path eq '/api/output/try') {
             my $clean = clean_output($body->{screen}, $body->{modes}) or return err(400, 'Invalid output settings');
             ($trial, $trial_ends) = ($clean, mono() + $TRIAL_SECONDS);
+            $closed = 0;   # it has to be seen
             return output_reply();
         }
         if ($path eq '/api/output/keep') {
@@ -2035,13 +2098,25 @@ sub route {
             return output_reply();
         }
         if ($path eq '/api/output/cover') { $cover = $body->{on} ? 1 : 0; return output_reply(); }
+        if ($path eq '/api/output/screen') { $closed = $body->{closed} ? 1 : 0; logit('INFO', $closed ? 'Mac: big screen closed' : 'Mac: big screen opened') if $LOGGING; return output_reply(); }
         if ($path eq '/api/output/undo')     { $trial = undef; return output_reply(); }
         if ($path eq '/api/output/identify') { $identify++; return output_reply(); }
         if ($path eq '/api/output/test') {
             $test_ends = $body->{on} ? mono() + $TEST_SECONDS : 0;
+            $closed = 0 if $body->{on};
             return output_reply();
         }
         return service_action($body) if $path eq '/api/services';
+        if ($path eq '/api/backups') {   # what is in one of them; "undo" below puts it back
+            my $file = defined $body->{id} && !ref $body->{id} ? backup_files()->{ $body->{id} } : undef;
+            my $d = $file && read_backup($file) or return err(404, 'That copy is not there any more.');
+            my $tabs = clean_services($d->{services}) || out_services();
+            my $first = $tabs->[0]{id};
+            my %tab = map { $_->{id} => 1 } @$tabs;
+            my @list = grep { $_ } map { norm($_) } @{ $d->{timers} };
+            for (@list) { $_->{service_id} = $first unless defined $_->{service_id} && $tab{ $_->{service_id} }; }
+            return json_reply(200, { services => $tabs, order => (ref($d->{order}) eq 'ARRAY' ? $d->{order} : []), timers => [ map { out($_) } @list ] });
+        }
         if ($path eq '/api/timers/import') {
             my ($problem, $service) = import_timers($body->{timers}, $body->{replace}, $body->{services}, $body->{service_id}, $body->{into});
             return err(400, $problem) if defined $problem;
@@ -2263,9 +2338,10 @@ sub write_all {
 }
 
 sub respond {
-    my ($fh, $status, $ctype, $body) = @_;
+    my ($fh, $status, $ctype, $body, $origin) = @_;
     my $head = "HTTP/1.1 $status " . ($REASON{$status} || 'OK') . "\r\n"
              . "Content-Type: $ctype\r\nContent-Length: " . length($body) . "\r\n"
+             . (length($origin // '') ? "Access-Control-Allow-Origin: $origin\r\n" : '')
              . "Cache-Control: no-store\r\nConnection: close\r\n\r\n";
     write_all($fh, $head . $body);
     close_client($fh);
@@ -2278,6 +2354,13 @@ sub is_local_client {
     return 1 if $peer =~ /^127\./ || $peer eq '::1';
     my $me = $fh->sockhost;
     return (defined $me && $peer eq $me) ? 1 : 0;   # this computer talking to its own network address
+}
+
+# The phone page that was opened with the name of this Mac may also ask at its number, and the other way round. It still needs its key.
+sub phone_page {
+    my ($lines) = @_;
+    for my $l (@$lines) { return $1 if $l =~ m{\Aorigin:\s*(http://(?:\d{1,3}(?:\.\d{1,3}){3}|propre-[0-9a-f]{4}\.local):$PORT)\s*\z}i; }
+    return '';
 }
 
 # A website that is open in a browser on this Mac also sends from this Mac. It must not be able to change anything, so it only
@@ -2318,6 +2401,7 @@ sub process {
     if ($method ne 'GET' && $path =~ m{^/api/timers/(\d{1,9})\z}) { my $t = find_timer($1); $was = $t->{name} if $t; }
     elsif ($path eq '/api/services' && $body =~ /"id":(\d{1,9})/) { my $t = find_service($1); $was = $t->{name} if $t; }
     my $start = mono();
+    local $reached = $fh->sockhost || '';
     my @res = eval { route($method, $path, $body, $local) };
     my $failed = $@;
     if ($failed || !@res) {
@@ -2325,7 +2409,7 @@ sub process {
         @res = (500, 'application/json', '{"error":"Server error"}');
     }
     my $ms = 1000 * (mono() - $start);
-    respond($fh, @res);
+    respond($fh, @res, $path =~ m{\A/api/remote/(?:state|do|save)\z} ? phone_page(\@lines) : '');
     $_->{n}++ for \%count, \%total;
     $count{ms} += $ms;
     @count{qw(slowest slow_what)} = ($ms, "$method $path") if $ms > $count{slowest};
@@ -2347,6 +2431,7 @@ sub run {
     load_timers();
     carry_on();
     load_output() if -f $OUTPUT_DATA;
+    keep_day() if @timers && !glob_days(backup_folder());   # the first time, so there is something to go back to
     $listen = IO::Socket::INET->new(LocalAddr => $HOST, LocalPort => $PORT, Proto => 'tcp',
                                     Listen => 128, ReuseAddr => 1)
         or die "Cannot listen on port $PORT: $!\n";

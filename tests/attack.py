@@ -1,7 +1,7 @@
 # Attacks: a website open on this Mac, a web address pointed at this Mac, files outside the app, and names with code in them
 import sys,json,os,shutil,subprocess,time,http.client,http.server,threading
 from playwright.sync_api import sync_playwright
-R,T=sys.argv[1:3]; d=T+'/at'; shutil.rmtree(d,ignore_errors=True); os.makedirs(d); f=0; PT=3485
+R,T=sys.argv[1:3]; d=T+'/at'; shutil.rmtree(d,ignore_errors=True); os.makedirs(d); f=0; PT=3492
 def ok(n,c,x=''):
     global f; f+=not c; print('PASS' if c else 'FAIL',n,'' if c else str(x)[:300])
 X='"><img src=x onerror="window.PWN=1;top.PWN=1">\'</script><script>window.PWN=1</script>'
@@ -18,7 +18,7 @@ E_=http.server.ThreadingHTTPServer(('127.0.0.1',PT+1),E); threading.Thread(targe
 try:
     ok('own page may',ask('POST','/api/timers',{'Origin':'http://'+me},new)[0]==201); n=count()
     for what,h in(('a website',{'Origin':'https://evil.example'}),('a page without a name',{'Origin':'null'}),('another port',{'Origin':f'http://127.0.0.1:{PT+1}'}),('an address pointed here',{'Host':f'evil.example:{PT}','Origin':f'http://evil.example:{PT}'}),('the same, without Origin',{'Host':'evil.example'})):
-        r=[ask('POST','/api/timers',h,new)[0],ask('DELETE','/api/timers/1',h)[0],ask('POST','/api/session',h,'{}')[0],ask('POST','/api/remote/code',h,'{}')[0],ask('GET','/api/timers',h)[0],ask('GET','/',h)[0]]; ok(what+' may not',all(x==403 for x in r),r)
+        r=[ask('POST','/api/timers',h,new)[0],ask('DELETE','/api/timers/1',h)[0],ask('POST','/api/session',h,'{}')[0],ask('POST','/api/remote/code',h,'{}')[0],ask('GET','/api/timers',h)[0],ask('GET','/api/backups',h)[0],ask('POST','/api/backups',h,'{}')[0],ask('POST','/api/output/screen',h,'{"closed":true}')[0],ask('GET','/',h)[0]]; ok(what+' may not',all(x==403 for x in r),r)
     ok('nothing changed',count()==n,count())
     r=[ask('GET',x)[0] for x in('/../server.pl','/%2e%2e/server.pl','/js/%2e%2e/%2e%2e/etc/passwd','/server.pl','/app/main.swift','//etc/passwd','/r.json')]; ok('no files outside, no code',all(x in(403,404) for x in r),r)
     with sync_playwright() as w:

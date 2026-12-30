@@ -286,11 +286,43 @@ let view = null;        // the service that is open on this phone
 let undoing = false;    // until the Mac answers, so two quick taps do not take back two things
 let asking = null;      // the slide that a warning is about
 
-async function ask(what, body) {
+// The Mac can be asked at two addresses: its name, which an icon on this phone can keep (app/PhoneName.swift), and its number on
+// the Wi-Fi. Some networks do not pass the name on, so when the address in use does not answer, the other one is tried.
+let base = '';          // '' is where this page came from
+let spare = '';
+const byName = /^propre-[0-9a-f]{4}\.local$/.test(location.hostname);
+try { spare = byName ? localStorage.getItem('propre_spare') || '' : ''; } catch (e) { /* learned again below */ }
+function learn(answer) {
+  if (!byName || !/^\d{1,3}(\.\d{1,3}){3}$/.test(answer.at || '')) return;
+  const now = `http://${answer.at}:${location.port || 80}`;
+  if (now === spare) return;
+  spare = now;
+  try { localStorage.setItem('propre_spare', spare); } catch (e) { /* only for now */ }
+}
+let touched = -9999, moving = false;
+document.addEventListener('pointerdown', () => { touched = performance.now(); }, true);
+const inUse = () => performance.now() - touched < 4000 || !!document.querySelector('dialog[open]') || document.hidden;
+// Opened with the number: go on with the name if that works here, so that an icon made now keeps working. Not while in use.
+async function moveToName(host) {
+  if (moving || byName || app || !/^propre-[0-9a-f]{4}\.local$/.test(host || '')) return;
+  moving = true;
+  for (let failed = 0; failed < 5; ) {
+    if (!inUse()) {
+      try {
+        const there = `http://${host}:${location.port || 80}`;
+        await ask('state', { key }, there);
+        if (!inUse()) return location.replace(`${there}/remote.html#key=${key}`);
+      } catch (e) { failed++; }
+    }
+    await new Promise(r => setTimeout(r, 2000));
+  }
+}
+
+async function ask(what, body, where = base) {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 2500);
   try {
-    const res = await fetch('/api/remote/' + what, { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: stop.signal });
+    const res = await fetch(where + '/api/remote/' + what, { method: 'POST', cache: 'no-store', headers: { 'Content-Type': where ? 'text/plain' : 'application/json' }, body: JSON.stringify(body), signal: stop.signal });
     const answer = await res.json();
     if (!res.ok) throw Object.assign(new Error(answer.error || 'That did not work.'), { status: res.status });
     return answer;
@@ -405,9 +437,11 @@ function draw() {
   if ($('notice').textContent !== text) $('notice').textContent = text;
   $('notice').hidden = !text;
   $('notice').classList.toggle('is-bad', off);
-  document.body.classList.toggle('is-black', !!data.off);
-  $('off').hidden = !data.off;
-  $('none').hidden = data.off || data.shown != null;
+  const dark = data.off || data.closed;
+  document.body.classList.toggle('is-black', !!dark);
+  $('off').hidden = !dark;
+  $('off').textContent = data.closed ? 'The big screen is closed. Open it on the Mac.' : 'Output is off. The big screen is black.';
+  $('none').hidden = dark || data.shown != null;
 
   // Built again only when the slides change. A new button under a finger would lose the tap.
   const services = data.services || [];
@@ -541,10 +575,14 @@ async function poll() {
     const mine = asked, sent = performance.now();
     try {
       const answer = await ask('state', { key });
+      learn(answer);
+      moveToName(answer.host);
+      if ($('screen').dataset.from !== base) { $('screen').dataset.from = base; $('screen').src = base + '/output.html'; }
       if (mine === asked) take(answer, sent);
     } catch (e) {
       if (e.status === 401) return toStart('This phone is not connected', 'It was removed on the Mac, or it is a different Mac. To connect it:');
       lost++;
+      if (spare && lost > 1) base = base ? '' : spare;
       if (!data && lost > 2) { $('state').textContent = 'Not connected'; document.body.classList.add('is-lost'); $('notice').textContent = 'The Mac does not answer. Is ProPre2.0 open, and is this phone on the same Wi-Fi?'; $('notice').hidden = false; }
       draw();
     }
@@ -573,6 +611,7 @@ async function begin() {
   history.replaceState(null, '', '#key=' + key);
   $('start').hidden = true;
   $('remote').hidden = false;
+  $('screen').dataset.from = base;
   $('screen').src = 'output.html';
   poll();
 }
@@ -665,11 +704,12 @@ function paintTimer() {
 // ---------- Edit ----------
 const KIND = { countdown: 'Countdown', countup: 'Count up', 'altar-call': 'Altar Call', text: 'Message', blank: 'Blank' };
 const app = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
-let homeHidden = app;
+let homeHidden = app, iconHidden = false;
+try { iconHidden = !!localStorage.getItem('propre_icon_hint'); } catch (e) { /* shown each time */ }
 try { homeHidden = homeHidden || !!localStorage.getItem('propre_home_hint'); } catch (e) { /* shown each time */ }
 function drawEdit(slides) {
   const list = slides.flatMap(t => chain(t).map((x, i) => ({ t: x, small: i > 0 }))).filter(x => x.t.type !== 'blank');
-  const want = JSON.stringify([homeHidden, list.map(({ t, small }) => [t.id, t.name, t.type, t.length, t.text, t.highlight, small])]);
+  const want = JSON.stringify([homeHidden, iconHidden, list.map(({ t, small }) => [t.id, t.name, t.type, t.length, t.text, t.highlight, small])]);
   if ($('edit').dataset.for === want) return;
   $('edit').dataset.for = want;
   const parts = [button('add', '+ New slide', () => openSheet({}))];
@@ -683,6 +723,15 @@ function drawEdit(slides) {
       return b;
     }));
     parts.push(box);
+  }
+  if (app && !byName && data.host && !iconHidden) {   // an old icon, with the number in it
+    const tip = document.createElement('div');
+    tip.className = 'home';
+    tip.innerHTML = '<b>This icon can stop working on another Wi-Fi.</b> On the Mac, open Settings &gt; Phone remote and scan a new code. Then make a new icon.';
+    const x = button('', '&times;', () => { iconHidden = true; try { localStorage.setItem('propre_icon_hint', '1'); } catch (e) { /* only for now */ } draw(); });
+    x.setAttribute('aria-label', 'Hide this tip');
+    tip.append(x);
+    parts.push(tip);
   }
   if (!homeHidden) {
     const tip = document.createElement('div');

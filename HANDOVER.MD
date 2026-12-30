@@ -34,7 +34,7 @@ A click travels like this: dashboard (or phone) → `server.pl` → `output.html
 ### Where things are kept
 
 `~/Library/Application Support/ProPre2.0`, never inside the app, so a new version cannot overwrite them:
-`timers.json` (slides), `dashboard.json` (settings of the dashboard), `output-settings.json`, `link.json`, `remote.json` (paired phones), `fade.json`, `carry-on.json` (to go on after a crash), `logs/app.log`.
+`timers.json` (slides), `dashboard.json` (settings of the dashboard), `output-settings.json`, `link.json`, `remote.json` (paired phones), `fade.json`, `carry-on.json` (to go on after a crash), `logs/app.log`, and `Backups/` (the slides of the last 14 days with a change, for Go back).
 
 `timers.json` and `starter-settings.json` **in this folder** are only the start for a Mac that has no slides yet. `use_my_setup.command` makes them from the slides and settings on your own Mac. They are public, so look at the names in them first.
 
@@ -52,7 +52,7 @@ A click travels like this: dashboard (or phone) → `server.pl` → `output.html
 - One click on a slide always shows it. It stays until another one is chosen.
 - Every change on the big screen is a crossfade, never through black. A saved edit too.
 - Editing never touches a running timer. Only a new length or type does, and then the operator is asked: keep going, or start again.
-- "Output off" is only black. Timers keep running. Tabs never change the big screen.
+- "Output off" is only black. Timers keep running. "Close big screen" gives the projector back to the desktop, and only a person opens it again: a click on a slide must never put the timer on top of a video. Tabs never change the big screen.
 - A cable that falls out never covers the dashboard. Mirror starts by itself only when there was no screen at all.
 - The Mac stays awake as long as the app is open.
 - Nothing installs while the app is in use.
@@ -66,7 +66,7 @@ A click travels like this: dashboard (or phone) → `server.pl` → `output.html
 
 **Phone and Link**
 - The phone can show, control, add and change, but never delete. Undo there only takes back its own steps.
-- Never put the Mac's `.local` name in the QR code: macOS renames Macs.
+- Never use the Mac's own `.local` name for phones: macOS renames Macs. `app/PhoneName.swift` gives out a name of our own (`propre-xxxx.local`). The QR code holds the number, because some Wi-Fi does not pass names on; `remote.html` goes over to the name when it works, and back when it stops.
 - Link is only over a cable. Linked Macs do not copy slides by themselves, unless that switch is on.
 
 ## Things that cost us time
@@ -117,6 +117,6 @@ The app is not registered with Apple, so the first installation on a Mac needs "
 ## Ideas for later
 
 - An Apple Developer account, for no warnings at all.
-- A fixed name for the Mac, so the phone's Home Screen icon survives a change of Wi-Fi.
+- A "ready check" before a service: screen, output, charger, phone and linked Mac on one page.
 - More than two linked Macs.
 - Choosing which phones may edit.

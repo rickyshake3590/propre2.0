@@ -75,7 +75,7 @@
     const trial = data.trial !== null;
     const now = on && screens().find(s => s.id === data.status.output);
 
-    $('out-state').textContent = !on ? 'Not running' : (now ? 'Full screen on ' + now.name + (data.cover ? ' and this Mac' : '') : data.cover ? 'Full screen on this Mac' : data.status.mirrored ? 'Not showing (macOS is mirroring this Mac on the big screen)' : 'Not showing (no other screen connected)');
+    $('out-state').textContent = !on ? 'Not running' : data.closed ? 'Closed' : (now ? 'Full screen on ' + now.name + (data.cover ? ' and this Mac' : '') : data.cover ? 'Full screen on this Mac' : data.status.mirrored ? 'Not showing (macOS is mirroring this Mac on the big screen)' : 'Not showing (no other screen connected)');
     $('out-state').className = now || data.cover ? 'is-good' : 'is-bad';
     $('out-mode').textContent = now ? modeText(now.mode) : '–';
     $('out-fps').textContent = on ? data.status.fps + ' frames a second' : '–';

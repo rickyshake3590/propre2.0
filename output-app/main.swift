@@ -36,6 +36,7 @@ final class OutputApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavi
     private lazy var cover = Cover(page: url, log: { [weak self] in self?.log($0) }, closed: { [weak self] in self?.coverClosed() })
     private var coverWanted = false      // the last answer of the server
     private var coverLeft = false        // closed here, and the server does not know it yet
+    private var shut = false             // "Close big screen": the screen shows the desktop, and the page goes on out of sight
     private var pageFPS = 0
     private var asking = false
     private let session: URLSession = {
@@ -107,7 +108,7 @@ final class OutputApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavi
     }
 
     @objc private func placeWindow() {
-        if let screen = outputScreen() {
+        if !shut, let screen = outputScreen() {
             window.alphaValue = 1
             window.ignoresMouseEvents = false
             window.styleMask = .borderless
@@ -125,7 +126,7 @@ final class OutputApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavi
             window.ignoresMouseEvents = true
             window.level = .normal
             window.setFrame(NSRect(x: 0, y: 0, width: 960, height: 540), display: true)
-            log("No other screen is connected. Nothing is shown until one is.")
+            log(shut ? "The big screen is closed. It shows the desktop." : "No other screen is connected. Nothing is shown until one is.")
         }
         // Shown without taking the keyboard away from the dashboard
         window.orderFrontRegardless()
@@ -192,6 +193,7 @@ final class OutputApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavi
             "mirrored": output == nil && mirrored(),
             "fps": pageFPS,
             "cover": cover.isOn,
+            "closed": shut,
             "error": modes.error,
         ]
     }
@@ -224,6 +226,12 @@ final class OutputApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavi
         let show = coverWanted && !coverLeft
         if show != cover.isOn { showCover(show) }
 
+        let close = wanted["closed"] as? Bool ?? false
+        if close != shut {
+            shut = close
+            placeWindow()
+        }
+
         let screen = wanted["screen"] as? String ?? ""
         if screen != chosenScreen {
             chosenScreen = screen
@@ -231,7 +239,7 @@ final class OutputApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavi
         }
         chosenModes = wanted["modes"] as? [String: String] ?? [:]
         let output = outputScreen()
-        modes.apply(output.flatMap { chosenModes[$0.uuid] }, to: output)
+        modes.apply(shut ? nil : output.flatMap { chosenModes[$0.uuid] }, to: output)
 
         testPattern.isHidden = !(wanted["test"] as? Bool ?? false)
         if !testPattern.isHidden {
