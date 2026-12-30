@@ -13,6 +13,8 @@ A timer app for church broadcasts and conferences. One Mac shows countdowns, cou
 3. To look at the dashboard only: `PROPRE_PORT=3300 PROPRE_HOST=127.0.0.1 PROPRE_DATA=/tmp/t/timers.json perl server.pl`, then open `http://127.0.0.1:3300`.
 4. `tests/run.sh` before and after a change.
 
+`README.md` is for people who use the app. `start_propre.command`, `stop_propre.command`, `watch_propre.sh` and `start_mirror.command` are the older way, in a browser.
+
 Open Claude Code in this folder and it reads `CLAUDE.md`, which points here.
 
 ## The parts
@@ -27,6 +29,9 @@ Open Claude Code in this folder and it reads `CLAUDE.md`, which points here.
 | Link | `app/Link.swift`, rules in `server.pl`, `js/link.js`, `js/sync.js` | Keeps two Macs the same over a network cable. |
 | Updates | `app/Update.swift`, `js/update.js` | Finds, checks and installs a new version. |
 | First start | `js/setup.js`, `js/tour.js`, `timers.json`, `starter-settings.json` | The guide, the quick tour, and what a new Mac starts with. |
+| Close big screen | `js/big-screen.js`, `output-app/main.swift` | Hides the big screen window and shows it again. |
+| Backups | `js/days.js`, `keep_day` in `server.pl` | A copy for each day with a change, and Go back. |
+| Name for phones | `app/PhoneName.swift`, `moveToName` in `remote.html` | An address that does not change. |
 | Installer | `installer/`, `make_installer.command` | The .dmg for new Macs. |
 
 A click travels like this: dashboard (or phone) → `server.pl` → `output.html` asks ten times a second → big screen.
@@ -92,7 +97,7 @@ Not covered by tests, so try these by hand: a real phone, unplugging a real HDMI
 2. Write what is new at the top of `CHANGELOG.md`, as `## 2.13 (date)`. People see this text in the app and on GitHub.
 3. `tests/run.sh`, and `tests/run.sh --update` if anything about updates changed.
 4. `./make_update.command`. It makes a folder on the Desktop with the installer (.dmg), the `.update` file and the text for the release.
-5. Commit and push your branch. Then make a GitHub release with the tag `v2.13` **on that branch**, and add the .dmg and the .update file. If you run step 4 in a Terminal after pushing, it offers to do this for you.
+5. Check that `README.md` and this file are still right. Commit and push your branch. Then make a GitHub release with the tag `v2.13` **on that branch**, and add the .dmg and the .update file. If you run step 4 in a Terminal after pushing, it offers to do this for you.
 
 As soon as the release is published (not as a draft or pre-release), every Mac with 2.12 or newer offers it.
 
