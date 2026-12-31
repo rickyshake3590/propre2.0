@@ -8,8 +8,8 @@
   <key>CFBundleExecutable</key><string>ProPre2.0</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>2.12</string>
-  <key>CFBundleVersion</key><string>14</string>
+  <key>CFBundleShortVersionString</key><string>2.12.1</string>
+  <key>CFBundleVersion</key><string>15</string>
   <key>ProPreUpdateRepo</key><string>rickyshake3590/propre2.0</string>
   <key>ProPreUpdateKey</key><string>tVWyZz9kwOrkjuY/V9viZK3iviLbdtO4jNqYD79Rqzg=</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>

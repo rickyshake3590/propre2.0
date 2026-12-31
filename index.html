@@ -542,6 +542,10 @@
   .ctx-item.ctx-danger { color: var(--run-red); }
   .ctx-item.ctx-danger:hover { background: rgba(255, 107, 97, 0.16); color: var(--run-red); }
   .ctx-item svg { width: 14px; height: 14px; }
+  .ctx-switch { flex: none; position: relative; width: 28px; height: 16px; margin-left: auto; border-radius: 8px; background: var(--raised-hover); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14); transition: background 0.15s; }
+  .ctx-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+  [aria-checked="true"] > .ctx-switch { background: var(--go); }
+  [aria-checked="true"] > .ctx-switch::after { transform: translateX(12px); }
   /* Progress bar: grey track, blue fill for the time that has passed */
   /* Highlights: the name strip of the card, and a solid bar down the left of the control row */
   .hl-blue { --hl: #2f6bd0; --hl-text: #7fb0ff; }
@@ -1475,6 +1479,7 @@
   <div class="ctx-item" id="ctx-run"></div>
   <div class="ctx-item" id="ctx-restart"></div>
   <div class="ctx-line"></div>
+  <div class="ctx-item" id="ctx-click" role="switch">Start when clicked<span class="ctx-switch"></span></div>
   <div class="ctx-item ctx-parent" id="ctx-zero" data-list="ctx-zero-list">At 0:00<span class="ctx-now"></span></div>
   <div class="ctx-item ctx-parent" id="ctx-group" data-list="ctx-groups">Group<span class="ctx-now"></span></div>
   <div class="ctx-item ctx-parent" id="ctx-service" data-list="ctx-services">Service<span class="ctx-now"></span></div>
@@ -2143,6 +2148,9 @@ ctxMenu.addEventListener('click', e => { const parent = e.target.closest('.ctx-p
 
 const ctxLine = (attr, value, on, text, look = '') => `<div class="ctx-item" ${attr}="${escapeHtml(value).replace(/"/g, '&quot;')}"><span class="ctx-tick">${on ? '✓' : ''}</span><span class="ctx-text ${look}">${escapeHtml(text)}</span></div>`;
 
+// The slides "Start when clicked" is about: the picked ones, without messages and small timers, which never start with a click
+const startersOf = id => Clip.chosen(id).filter(x => !isStatic(x) && !hostOf(x));
+
 // What a right click on this timer offers
 function fillCtxMenu(t) {
   const $ = id => document.getElementById(id);
@@ -2154,6 +2162,10 @@ function fillCtxMenu(t) {
   $('ctx-run').classList.toggle('is-go', state !== 'running');
   $('ctx-run').innerHTML = state === 'running' ? ICONS.pause + '<span>Pause</span>' : ICONS.play + `<span>${state === 'paused' ? 'Resume' : 'Start'}</span>`;
   show('ctx-restart', runs);
+
+  const starters = t ? startersOf(t.id) : [];
+  show('ctx-click', starters.length);
+  $('ctx-click').setAttribute('aria-checked', String(starters.length > 0 && starters.every(x => x.click_start)));
 
   show('ctx-zero', t && isCountdown(t));
   if (t && isCountdown(t)) {
@@ -2190,6 +2202,16 @@ document.getElementById('ctx-restart').innerHTML = ICONS.restart + '<span>Restar
     hideCtxMenu();
     if (timers.some(x => x.id === id)) act(id);
   });
+});
+// The switch is seen to turn, then the menu closes. It only changes what the next click does, never a timer that runs.
+document.getElementById('ctx-click').addEventListener('click', async e => {
+  const id = ctxId, list = id === null ? [] : startersOf(id), on = e.currentTarget.getAttribute('aria-checked') !== 'true';
+  if (!list.length) return;
+  e.currentTarget.setAttribute('aria-checked', String(on));
+  setTimeout(() => { if (ctxId === id) hideCtxMenu(); }, 350);
+  Undo.settle();
+  for (const t of list) if (!!t.click_start !== on) await organise(t.id, { click_start: on });
+  Undo.settle();
 });
 document.getElementById('ctx-zero-list').addEventListener('click', e => {
   const item = e.target.closest('[data-zero]');
@@ -3490,14 +3512,18 @@ function bindDrag(container, selector, useHandle) {
   // The list itself takes the drop, so the gaps between the slides count too
   if (container.dataset.drops) return;
   container.dataset.drops = '1';
+  container.addEventListener('dragenter', e => { if (dragging()) e.preventDefault(); });
   container.addEventListener('dragover', e => {
     if (!dragging()) return;
     e.preventDefault();
-    showDropLine(container, selector, useHandle, e.clientX, e.clientY);
+    dragOver = { x: e.clientX, y: e.clientY, list: container, find: () => showDropLine(container, selector, useHandle, dragOver.x, dragOver.y) };
+    dragOver.find();
+    scrollAlong();
   });
   container.addEventListener('dragleave', e => {     // also comes when moving from slide to slide, so look where the mouse is
     const c = container.getBoundingClientRect();
     if (e.clientX > c.left && e.clientX < c.right && e.clientY > c.top && e.clientY < c.bottom) return;
+    dragOver = null;
     dropAt = null;
     dropLine.hidden = true;
   });
@@ -3509,6 +3535,22 @@ function bindDrag(container, selector, useHandle) {
     if (to) moveTo(id, group, to);
     else if (group !== null) return;
     else if (!useHandle && !moved) selectTimer(id);   // the mouse only moved a little on the slide itself: that is a click
+  });
+}
+
+// Near the top or bottom of the list it scrolls along, so a slide or group can go further than what is in view.
+// The Mac app does not do this by itself. The line is found again, because the slides move under the mouse.
+let dragOver = null, scrolling = false;
+function scrollAlong() {
+  if (scrolling) return;
+  scrolling = true;
+  requestAnimationFrame(function step() {
+    if (!dragging() || !dragOver) { scrolling = false; return; }
+    const { list, y } = dragOver, r = list.getBoundingClientRect(), was = list.scrollTop, EDGE = 56;
+    const by = y < r.top + EDGE ? -(r.top + EDGE - y) / 4 : y > r.bottom - EDGE ? (y - r.bottom + EDGE) / 4 : 0;
+    if (by) list.scrollTop += Math.max(-14, Math.min(14, by));
+    if (list.scrollTop !== was) dragOver.find();
+    requestAnimationFrame(step);
   });
 }
 
@@ -3526,8 +3568,21 @@ function showDropLine(container, selector, rows, x, y) {
   dropLine.hidden = true;
   if (!near) return;
   if (dragId === null || near.id !== dragId) dragLeft = true;
-  const flat = rows || near.group !== undefined;     // a line across, or one between two slides beside each other
-  let after = flat ? y > near.r.top + near.r.height / 2 : x > near.r.left + near.r.width / 2;
+  let flat = rows || near.group !== undefined;     // a line across, or one between two slides beside each other
+  // A group fills the whole width, so it can also go between two rows of slides: near the top or bottom of a row
+  let row = null;
+  if (!flat && dragGroup !== null) {
+    const line = places.filter(p => p.id !== undefined && Math.abs(p.r.top - near.r.top) < 5).sort((a, b) => a.r.left - b.r.left);
+    const top = near.r.top, bottom = Math.max(...line.map(p => p.r.bottom)), third = (bottom - top) / 3;
+    if (y < top + third || y > bottom - third) {
+      flat = true;
+      near = y < top + third ? line[0] : line[line.length - 1];
+      const all = [...boxes, ...slides].map(p => p.r);
+      const left = Math.min(...all.map(q => q.left));
+      row = { top, bottom, left, width: Math.max(...all.map(q => q.right)) - left };
+    }
+  }
+  let after = row ? y > (row.top + row.bottom) / 2 : flat ? y > near.r.top + near.r.height / 2 : x > near.r.left + near.r.width / 2;
   // Under the last line of slides, or right of the last one: behind the last slide there
   if (!flat && y > near.r.bottom + 7) {
     const line = places.filter(p => p.id !== undefined && Math.abs(p.r.top - near.r.top) < 5).sort((a, b) => a.r.left - b.r.left);
@@ -3537,7 +3592,7 @@ function showDropLine(container, selector, rows, x, y) {
   const to = near.group !== undefined ? { group: near.group, after } : { id: near.id, after };
   if (!placed(dragId, dragGroup, to)) return;        // nothing would change, so there is no line
   dropAt = to;
-  const c = container.getBoundingClientRect(), r = near.r, gap = rows ? 4 : 6, thick = 4;
+  const c = container.getBoundingClientRect(), r = row || near.r, gap = rows ? 4 : 6, thick = 4;
   const line = flat
     ? { left: r.left, width: r.width, top: Math.max(c.top, Math.min(c.bottom - thick, (after ? r.bottom + gap : r.top - gap) - thick / 2)), height: thick }
     : { left: (after ? r.right + gap : r.left - gap) - thick / 2, width: thick, top: Math.max(c.top, r.top), height: Math.min(c.bottom, r.bottom) - Math.max(c.top, r.top) };
@@ -3562,6 +3617,7 @@ function placed(id, group, to) {
 }
 
 function endDrag() {
+  dragOver = null;
   dragId = null;
   dragGroup = null;
   dropAt = null;

@@ -86,7 +86,7 @@ const Services = (function () {
     const mine = timers.filter(t => of(t) === id);
     const n = mine.filter(t => !hostOf(t)).length;
     const runs = mine.some(t => runtime[t.id] && runtime[t.id].isRunning) ? ' A timer in it is still running.' : '';
-    if (await askConfirm(`Delete "${nameOf(id)}"${n ? ` and its ${n} slide${n === 1 ? '' : 's'}` : ''}?${runs} This cannot be undone.`, { title: 'Delete service', confirmLabel: 'Delete', danger: true })) act('delete', id);
+    if (await askConfirm(`Delete "${nameOf(id)}"${n ? ` and its ${n} slide${n === 1 ? '' : 's'}` : ''}?${runs} You can take it back with ⌘Z.`, { title: 'Delete service', confirmLabel: 'Delete', danger: true })) act('delete', id);
   }
 
   // ---------- The menu of a tab ----------

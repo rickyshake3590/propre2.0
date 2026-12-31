@@ -18,6 +18,12 @@ try:
     e=g.evaluate('getElapsed(1)'); card(4); card(1); ok('click again: runs on',run(1) and g.evaluate('getElapsed(1)')>e); g.evaluate('pauseTimer(1)'); time.sleep(.2); e=g.evaluate('getElapsed(1)'); card(4); card(1); ok('paused: resumes',run(1) and abs(g.evaluate('getElapsed(1)')-e)<.8)
     g.evaluate('pauseTimer(3);stopTimer(3)'); time.sleep(.3); ok('edit shows on for altar',edit(3,False)==True); card(4); card(3); ok('altar waits now',not run(3)); g.evaluate('startTimer(3)'); ok('start still works',run(3))
     g.keyboard.press('Meta+z'); time.sleep(.6); ok('undo',tm('Altar')['click_start']==1); 
+    # the switch in the right-click menu
+    def menu(i): g.locator(f'.preview-card[data-id="{i}"] .scene').click(button='right'); time.sleep(.2)
+    sw=lambda:g.get_attribute('#ctx-click','aria-checked'); C=lambda i:g.evaluate('i=>timers.find(t=>t.id===i).click_start',i); live=g.evaluate('getShownTimer().id'); was=run(4)
+    menu(4); ok('menu says off',sw()=='false'); g.click('#ctx-click'); time.sleep(.1); g.screenshot(path=T+'/c3.png'); ok('it turns',sw()=='true'); time.sleep(.8); ok('saved, and the menu is closed',C(4)==1 and tm('Other')['click_start']==1 and not g.is_visible('#ctx-menu')); ok('starts and shows nothing by itself',run(4)==was and g.evaluate('getShownTimer().id')==live)
+    g.keyboard.press('Meta+z'); time.sleep(.7); ok('undo in one step',C(4)==0); menu(3); ok('menu says on',sw()=='true'); r3=run(3); e=g.evaluate('getElapsed(3)'); g.click('#ctx-click'); time.sleep(.8); ok('turned off: a running timer goes on',C(3)==0 and run(3)==r3 and g.evaluate('getElapsed(3)')>=e)
+    g.evaluate('Clip.pick(2),Clip.pick(3),Clip.pick(4)'); menu(3); g.click('#ctx-click'); time.sleep(1); ok('several slides at once',[C(i) for i in (2,3,4)]==[1,1,1]); g.keyboard.press('Meta+z'); time.sleep(.7); ok('all back in one step',[C(i) for i in (2,3,4)]==[1,0,0],[C(i) for i in (2,3,4)]); g.evaluate('organise(3,{click_start:true})'); g.keyboard.press('Escape'); time.sleep(.6)
     # type change gives the usual
     g.select_option('#edit-pick','4',force=True); time.sleep(.2); g.select_option('#e-type','countup',force=True); g.evaluate("document.getElementById('e-type').dispatchEvent(new Event('change',{bubbles:true}))"); ok('type change: usual for the type',g.is_checked('#e-click-start')); g.click('#edit-revert') if g.locator('#edit-revert').is_enabled() else None
     # create + templates

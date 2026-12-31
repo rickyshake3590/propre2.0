@@ -2,6 +2,14 @@
 
 One part for each version, the newest first. The part of a version is also shown in the app (Settings > Updates & help) and is the text of its release on GitHub (`make_update.command` takes it from here).
 
+## 2.12.1 (31 December 2026)
+
+### New in this version
+- **Start when clicked, with a right click.** Right-click a slide and turn the switch on or off. Pick several slides first to change them all.
+- **Groups go anywhere.** Drag a group between two rows of slides: an orange line across shows where it lands. The list scrolls along when you drag to its top or bottom.
+- **Clearer question** when you delete a service: Command-Z brings it back.
+- **Steadier on long days.** Saving a change no longer uses up a little memory each time.
+
 ## 2.12 (30 December 2026)
 
 ### New in this version

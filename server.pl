@@ -472,8 +472,8 @@ sub safe_write {
     my $tmp = "$path.tmp";
     my $old = umask($private ? 077 : umask);
     my $ok = open(my $fh, '>:raw', $tmp);
+    my $why = $ok ? '' : $!;   # only after a failure: this Perl loses 3 KB of memory every time the words of $! are read
     umask $old;
-    my $why = $!;
     if ($ok) {
         $ok = print($fh $bytes) && $fh->flush && $fh->sync;
         $why = $! unless $ok;
