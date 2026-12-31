@@ -5,7 +5,9 @@ One part for each version, the newest first. The part of a version is also shown
 ## 2.12.1 (31 December 2026)
 
 ### New in this version
-- **Start when clicked, with a right click.** Right-click a slide and turn the switch on or off. Pick several slides first to change them all.
+- **Quick switches with a right click.** Right-click a slide to turn "Start when clicked" or "Show the clock" on or off. Pick several slides first to change them all.
+- **See what a click will do.** A small ▶ beside the name means the timer starts when you click the slide. A green dot still means it is running.
+- **A shorter right-click menu.** The things you use live come first. Services and groups are under Move to, and duplicate, cut, copy, paste and hot key are under More.
 - **Groups go anywhere.** Drag a group between two rows of slides: an orange line across shows where it lands. The list scrolls along when you drag to its top or bottom.
 - **Clearer question** when you delete a service: Command-Z brings it back.
 - **Steadier on long days.** Saving a change no longer uses up a little memory each time.

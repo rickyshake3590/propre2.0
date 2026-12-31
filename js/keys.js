@@ -1,5 +1,5 @@
 // The keyboard. Four keys do something with the slide on the big screen, and can be changed in Settings > Keys. They are
-// kept on this Mac. A slide can also have a key of its own (right-click > Hot key), which is saved with the slide.
+// kept on this Mac. A slide can also have a key of its own (right-click > More > Hot key), which is saved with the slide.
 const Keys = (function () {
   const $ = id => document.getElementById(id);
   const STORE = 'propre_keys';

@@ -28,6 +28,8 @@ try:
     g.click('#output-switch'); wait(4); ok('one press opens it',not shut[0] and word()=='Output on',(shut,word()))
     g.click('#output-switch'); wait(2); ok('Output off is still only black',word()=='Output off' and not shut[0]); g.click('#output-switch',button='right'); g.click('#output-menu-close'); wait(3); g.click('#output-switch'); wait(3); ok('closed while black: opening shows the slide',word()=='Output on' and not shut[0] and not call('live').get('off'),word())
     g.click('#output-gear'); g.click('#set-tab-screen'); wait(2); ok('in Settings',g.inner_text('#screen-close')=='Close big screen' and g.is_enabled('#screen-close')); g.screenshot(path=T+'/sc3.png'); g.click('#screen-close'); wait(3); ok('closed from Settings',shut[0] and g.inner_text('#screen-close')=='Open big screen'); g.click('#out-test'); wait(3); ok('the test pattern opens it, to be seen',not shut[0]); g.click('#out-test'); wait(1); g.click('#out-close')
+    try: g.wait_for_function("typeof Commands==='undefined'||Commands?.state?.().titles.screen==='Close Big Screen'",timeout=6000)
+    except Exception: pass
     ok('the menu bar has it',g.evaluate("Commands?.state?.().titles.screen")=='Close Big Screen' if g.evaluate("typeof Commands!=='undefined'") else True)
     wait(5,False); g.click('#output-switch',button='right'); ok('nothing to close without a big screen',g.is_disabled('#output-menu-close')); ok('no errors',not er,er)
 finally: p.kill()

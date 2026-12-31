@@ -37,7 +37,7 @@ try:
     g.click('#output-switch'); z(.2); ok('menu: output',m()['titles']['output']=='Turn Output On'); K('ArrowRight'); z(.2); ok('arrows work after pressing a button',shown()=='Altar call',shown()); g.click('#output-switch'); K('Space'); z(.3); ok('Space after pressing a button is still the timer',g.evaluate('outputOff')==False and m()['titles']['play']=='Pause Timer',(g.evaluate('outputOff'),m()['titles'])); K('Space')
     K('Meta+/'); z(.4); ok('shortcuts list',g.is_visible('.key-fixed')); g.screenshot(path=T+'/h5.png'); K('Meta+n'); z(.3); ok('Cmd N closes the settings',not g.is_visible('#output-panel') and g.evaluate("document.activeElement.id")=='f-name')
     K('Escape'); card('Altar call').locator('.editable-name').dblclick(); z(.3); g.keyboard.type(' 2'); K('Meta+s'); z(.8); ok('Cmd S while renaming',any(x.endswith(' 2') for x in names()) and 'saved' in toast(),(names(),toast()))
-    card('Welcome').click(button='right'); z(.3); g.screenshot(path=T+'/h6.png'); ok('right-click menu shows keys',all(x in g.inner_text('#ctx-menu') for x in('⌘E','⌘D','⌫'))); K('Escape')
+    card('Welcome').click(button='right'); z(.3); g.screenshot(path=T+'/h6.png'); ok('right-click menu shows keys',all(x in g.inner_text('#ctx-menu') for x in('⌘E','⌫'))); g.hover('#ctx-more'); z(.35); ok('and the ones under More',all(x in g.inner_text('#ctx-more-list') for x in('⌘D','⌘X','⌘C','⌘V'))); K('Escape')
     ok('no errors',not er and not P.err,(er,P.err)); br.close()
 finally: P.stop()
 print('fails',f)
