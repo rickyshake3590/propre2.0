@@ -181,7 +181,8 @@
   .f { margin-top: 16px; }
   .f label { display: block; margin: 0 2px 6px; font-size: 14px; color: var(--dim); }
   .f input, .f textarea { display: block; width: 100%; padding: 14px; font: inherit; font-size: 18px; color: var(--text); background: #0d0e10; border: 1px solid var(--line); border-radius: 12px; outline: 0; -webkit-appearance: none; appearance: none; }
-  .f input:focus, .f textarea:focus { border-color: #9aa1ad; }
+  .f select { display: block; width: 100%; min-height: 54px; padding: 0 44px 0 14px; font: inherit; font-size: 18px; color: var(--text); text-overflow: ellipsis; background: #0d0e10 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23a3a8b2' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8l4-4 4 4M6 12l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 14px center / 20px; border: 1px solid var(--line); border-radius: 12px; outline: 0; -webkit-appearance: none; appearance: none; }
+  .f input:focus, .f select:focus, .f textarea:focus { border-color: #9aa1ad; }
   .f .is-time { font: 64px/1 'Big Noodle Tilting', monospace; text-align: center; padding: 12px; }
   .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .kinds button { min-height: 52px; border-radius: 12px; font-size: 16px; font-weight: 650; background: var(--raised); border: 2px solid transparent; }
@@ -267,6 +268,7 @@
   <div class="f" id="k-time-line"><label for="k-time" id="k-time-label">Length</label><input id="k-time" class="is-time" type="text" inputmode="numeric" placeholder="00:00" maxlength="8" autocomplete="off"></div>
   <div class="f" id="k-name-line"><label for="k-name">Name</label><input id="k-name" type="text" maxlength="60" autocomplete="off" enterkeyhint="done"></div>
   <div class="f" id="k-title-line"><label for="k-title">Title on the big screen</label><input id="k-title" type="text" maxlength="60" placeholder="No title" autocomplete="off" enterkeyhint="done"></div>
+  <div class="f" id="k-zero-line"><label for="k-zero">At 0:00</label><select id="k-zero"></select></div>
   <div class="switches" id="k-switches"><label><span>Start when clicked</span><input type="checkbox" role="switch" id="k-click"></label><label><span>Show the clock</span><input type="checkbox" role="switch" id="k-clock"></label></div>
   <p id="sheet-note" role="alert"></p>
 </form></dialog>
@@ -780,7 +782,8 @@ function openSheet(what) {
   $('k-time').placeholder = what.time ? timeOf(t).text.padStart(5, '0') : old ? typedOf(old.length) : '05:00';
   if (old && old.type !== 'countup') $('k-time').value = typedOf(old.length);
   usual(old);
-  job.was = { click: $('k-click').checked, clock: $('k-clock').checked, name: $('k-name').value, title: $('k-title').value, text: $('k-text').value, time: $('k-time').value };
+  fillZero(old);
+  job.was = { zero: $('k-zero').value, click: $('k-click').checked, clock: $('k-clock').checked, name: $('k-name').value, title: $('k-title').value, text: $('k-text').value, time: $('k-time').value };
   fit();
   $('sheet').showModal();
   $('sheet').scrollTop = 0;
@@ -792,6 +795,15 @@ function usual(old) {
   $('k-click').checked = old ? !!old.click : job.kind === 'countup' || job.kind === 'altar-call';
   $('k-clock').checked = old ? !!old.clock : true;
 }
+// "At 0:00" has the same choices as on the Mac (js/at-zero.js): only slides of its own service, and none for a small timer
+function fillZero(old) {
+  const line = (value, text) => Object.assign(document.createElement('option'), { value, textContent: text });
+  const home = old ? old.service : view, services = data.services || [];
+  const slides = old && isSmall(old.id) ? [] : data.slides.filter(x => !(old && x.id === old.id) && (x.service === home || (old && String(x.id) === old.zero)));
+  $('k-zero').replaceChildren(line('', 'Stay at 0:00'), line('over', 'Count up in red'), ...slides.map(x => line(String(x.id), `Go to ${x.name}` + (x.service === home ? '' : ` (${(services.find(s => s.id === x.service) || {}).name})`))));
+  $('k-zero').value = old ? old.zero || '' : '';
+}
+$('k-zero').addEventListener('change', () => fit());
 const isSmall = id => !data.slides.some(t => t.id === id);
 function fit() {
   const { kind, time, edit } = job, timed = kind === 'countdown' || kind === 'altar-call', t = find(time || edit);
@@ -802,9 +814,11 @@ function fit() {
   $('k-time-label').textContent = !time ? 'Length' : kind === 'countup' ? 'Time it shows' : 'Time left';
   $('k-name-line').hidden = !!time;
   $('k-title-line').hidden = !!time || kind === 'text';
+  $('k-zero-line').hidden = !!time || !timed;
   $('k-switches').hidden = !!time || kind === 'text' || (!!edit && isSmall(edit));
   $('k-name').placeholder = kind === 'text' ? 'The first line of the message' : '';
   note(time ? `${t.name}: it goes on from this time${t.r ? '' : ' when you press ' + (t.p ? 'Resume' : 'Start')}.`
+    : edit && t && timed && t.r && t.id === data.shown && elapsed(t) >= t.length && /^\d/.test($('k-zero').value) && $('k-zero').value !== t.zero ? 'This timer is already past 0:00, so that slide comes on as soon as you save.'
     : edit && t && (t.r || t.p) && timed ? 'This timer is on now. With a new length you choose if the time keeps going. To only add or take off time, use the Timer tab.' : '');
 }
 function note(text, bad) { $('sheet-note').textContent = text; $('sheet-note').classList.toggle('is-bad', !!bad); }
@@ -864,6 +878,7 @@ $('sheet-form').addEventListener('submit', async e => {
       if (kind !== 'text' && v('k-title') !== was.title) body.title = v('k-title');
       if (kind === 'text' && v('k-text') !== was.text) body.text = v('k-text');
       if (timed && v('k-time') !== was.time) body.duration_seconds = seconds;
+      if (timed && $('k-zero').value !== was.zero) body.zero = $('k-zero').value;
       if (!$('k-switches').hidden) {
         if ($('k-click').checked !== was.click) body.click_start = $('k-click').checked ? 1 : 0;
         if ($('k-clock').checked !== was.clock) body.show_current_time = $('k-clock').checked ? 1 : 0;
@@ -871,11 +886,11 @@ $('sheet-form').addEventListener('submit', async e => {
       if (Object.keys(body).length === 1) return $('sheet').close();
       const on = find(edit);
       if (body.duration_seconds && on && (on.r || on.p)) {
-        const choice = await askTime(on, seconds);
+        const choice = await askTime({ ...on, over: $('k-zero').value === 'over' }, seconds);
         if (!choice || !$('sheet').open) return;
         if (choice === 'keep') body.keep = 1;
       }
-    } else body = { once, name, type: kind, service: view, title: kind === 'text' ? '' : v('k-title'), text: kind === 'text' ? v('k-text') : '', duration_seconds: timed ? seconds : 0, ...(kind === 'text' ? {} : { click_start: $('k-click').checked ? 1 : 0, show_current_time: $('k-clock').checked ? 1 : 0 }) };
+    } else body = { once, name, type: kind, service: view, title: kind === 'text' ? '' : v('k-title'), text: kind === 'text' ? v('k-text') : '', duration_seconds: timed ? seconds : 0, ...(timed ? { zero: $('k-zero').value } : {}), ...(kind === 'text' ? {} : { click_start: $('k-click').checked ? 1 : 0, show_current_time: $('k-clock').checked ? 1 : 0 }) };
   }
   const before = time && find(time) ? timeOf(find(time)).text : '';
   const mine = ++asked, sent = performance.now();

@@ -1770,6 +1770,21 @@ sub remote_save {
     # The two switches. Messages and small timers do not have them, as in the right-click menu on the Mac.
     my $switches = $old ? !is_static($old) && !host_of($old) : ($body->{type} // '') ne 'text';
     for my $k ($switches ? qw(click_start show_current_time) : ()) { $f{$k} = $body->{$k} ? 1 : 0 if defined $body->{$k} && !ref $body->{$k}; }
+    # "At 0:00": nothing is stay, "over" is count up in red, and a number is the slide to go to. The same choices as on the Mac
+    # (js/at-zero.js): only for countdowns, only slides of the same service, and a small timer goes to no slide.
+    my $counts = ($old ? $old->{type} : in_list($body->{type}, qw(countup text)) ? 'countup' : 'countdown') =~ /\A(?:countdown|altar-call)\z/;
+    if ($counts && defined $body->{zero} && !ref $body->{zero}) {
+        my $zero = $body->{zero};
+        return 'Choose what happens at 0:00.' unless $zero =~ /\A(?:over|\d{1,9}|)\z/;
+        my $next = $zero =~ /\A\d/ ? find_timer($zero) : undef;
+        if ($zero =~ /\A\d/) {
+            return 'The slide to go to is not on the Mac any more.' if !$next || host_of($next);
+            return 'A small timer cannot go to a slide.' if $old && host_of($old);
+            my $home = $old ? $old->{service_id} : (find_service(clean_id($body->{service})) || $services[0])->{id};
+            return 'That slide is in another service.' if $next->{service_id} != $home && !($old && defined $old->{then_id} && $old->{then_id} == $next->{id});
+        }
+        ($f{count_over}, $f{then_id}) = ($zero eq 'over' ? 1 : 0, $next ? 0 + $next->{id} : undef);
+    }
     $f{duration_seconds} = clean_id($f{duration_seconds}) // 0 if exists $f{duration_seconds};
     return 'The most is 24 hours.' if ($f{duration_seconds} // 0) > 86400;
     $f{show_title} = clean_text($f{title}) ne '' ? 1 : 0 if exists $f{title};
@@ -1985,7 +2000,7 @@ sub remote_state {
         my $small = $depth < 8 ? small_of($t) : undef;
         my $run = $s->{run}{ $t->{id} } || {};
         my $then = then_of($t);
-        return { (map { $_ => $t->{$_} } qw(id name type colour text)), title => ($t->{show_title} ? $t->{title} : ''), then => ($then ? $then->{name} : ''), then_highlight => ($then ? $then->{highlight} || '' : ''), length => 0 + ($t->{duration_seconds} || 0), over => ($t->{count_over} ? 1 : 0), click => ($t->{click_start} ? 1 : 0), clock => ($t->{show_current_time} ? 1 : 0), starts => tap_starts($t, $run), group => $t->{group_name} || '', service => 0 + $t->{service_id}, highlight => $t->{highlight} || '',
+        return { (map { $_ => $t->{$_} } qw(id name type colour text)), title => ($t->{show_title} ? $t->{title} : ''), then => ($then ? $then->{name} : ''), then_highlight => ($then ? $then->{highlight} || '' : ''), length => 0 + ($t->{duration_seconds} || 0), over => ($t->{count_over} ? 1 : 0), click => ($t->{click_start} ? 1 : 0), clock => ($t->{show_current_time} ? 1 : 0), starts => tap_starts($t, $run), zero => ($then ? "$then->{id}" : $t->{count_over} ? 'over' : ''), group => $t->{group_name} || '', service => 0 + $t->{service_id}, highlight => $t->{highlight} || '',
                  only => ($only{ $t->{id} } ? 1 : 0),
                  e => 0 + ($run->{e} || 0), r => ($run->{r} ? 1 : 0), p => ($run->{p} ? 1 : 0), small => ($small ? __SUB__->($small, $depth + 1) : undef) };
     };

@@ -7,6 +7,7 @@ One part for each version, the newest first. The part of a version is also shown
 ### New on the phone
 - **See what a tap will do.** The small ▶ beside the name is on the phone too: the timer starts when you tap that slide. A green dot still means it is running.
 - **The two quick switches.** Under Edit, tap a slide to turn "Start when clicked" or "Show the clock" on or off. New slides have them too. Undo takes it back.
+- **Choose what happens at 0:00.** Under Edit, a countdown can stay at 0:00, count up in red or go to another slide, the same as on the Mac.
 - **To get this on a phone,** update the Mac, then close ProPre2.0 on the phone and open it again. You do not need to scan the code again.
 
 ## 2.12.1 (31 December 2026)
