@@ -111,6 +111,9 @@
   .slides.is-more { margin-top: 14px; }
   .group h2 small { margin-left: 5px; font-size: 13px; font-weight: 500; color: var(--dim); }
   .slide.is-running .name::before { content: ''; flex: none; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55); vertical-align: 1px; }
+  /* A tap also starts this timer (tap_starts in server.pl). Never together with the green dot. */
+  .slide .mark { display: none; flex: none; width: 11px; height: 11px; margin-right: 7px; fill: #fff; opacity: 0.78; }
+  .slide.is-ready .mark { display: block; }
   .slide .show:active { filter: brightness(1.25); }
   .is-off-limits .slide, .is-off-limits .buttons, .is-off-limits .clock, .is-off-limits .list, .is-off-limits .add { opacity: 0.4; }
 
@@ -183,6 +186,14 @@
   .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .kinds button { min-height: 52px; border-radius: 12px; font-size: 16px; font-weight: 650; background: var(--raised); border: 2px solid transparent; }
   .kinds [aria-pressed="true"] { border-color: #f2f3f5; }
+  .switches { margin-top: 18px; background: #0d0e10; border: 1px solid var(--line); border-radius: 12px; }
+  .switches label { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 54px; padding: 0 14px; font-size: 17px; }
+  .switches label + label { border-top: 1px solid var(--line); }
+  .switches input { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 51px; height: 31px; margin: 0; border-radius: 16px; background: #42464f; transition: background 0.15s; }
+  .switches input::before { content: ''; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+  .switches input:checked { background: #15803d; }
+  .switches input:checked::before { transform: translateX(20px); }
+  .switches input:focus-visible { outline: 2px solid #f2f3f5; outline-offset: 2px; }
   #sheet-note { margin: 14px 2px 0; font-size: 15px; line-height: 1.45; color: var(--dim); }
   #sheet-note.is-bad { font-weight: 600; color: #ff8a80; }
   body.has-sheet { overflow: hidden; }
@@ -256,6 +267,7 @@
   <div class="f" id="k-time-line"><label for="k-time" id="k-time-label">Length</label><input id="k-time" class="is-time" type="text" inputmode="numeric" placeholder="00:00" maxlength="8" autocomplete="off"></div>
   <div class="f" id="k-name-line"><label for="k-name">Name</label><input id="k-name" type="text" maxlength="60" autocomplete="off" enterkeyhint="done"></div>
   <div class="f" id="k-title-line"><label for="k-title">Title on the big screen</label><input id="k-title" type="text" maxlength="60" placeholder="No title" autocomplete="off" enterkeyhint="done"></div>
+  <div class="switches" id="k-switches"><label><span>Start when clicked</span><input type="checkbox" role="switch" id="k-click"></label><label><span>Show the clock</span><input type="checkbox" role="switch" id="k-clock"></label></div>
   <p id="sheet-note" role="alert"></p>
 </form></dialog>
 
@@ -485,6 +497,7 @@ function draw() {
       slide.className = 'slide';
       slide.dataset.id = t.id;
       slide.append(b);
+      if (!isStatic(t)) b.querySelector('.name').innerHTML = '<svg class="mark" viewBox="0 0 10 10" role="img" aria-label="Starts when clicked"><path d="M2 .8v8.4L9.2 5z"/></svg>';
       b.querySelector('.name').append(Object.assign(document.createElement('span'), { textContent: t.name }));
       if (isStatic(t)) { b.firstChild.classList.add('is-text'); b.firstChild.textContent = t.type === 'text' ? t.text : ''; }
       else {
@@ -560,6 +573,7 @@ function paint() {
     slide.classList.toggle('is-shown', t.id === data.shown);
     b.setAttribute('aria-pressed', String(t.id === data.shown));
     slide.classList.toggle('is-running', !!t.r);
+    slide.classList.toggle('is-ready', !!t.starts && !t.r);
     HIGHLIGHTS.forEach(h => slide.classList.toggle('hl-' + h, t.highlight === h));
     if (isStatic(t)) return;
     slide.querySelector('.hold').classList.toggle('is-full', !t.r && t.e === 0);   // already at its full time
@@ -765,13 +779,20 @@ function openSheet(what) {
   $('k-time').value = held = '';
   $('k-time').placeholder = what.time ? timeOf(t).text.padStart(5, '0') : old ? typedOf(old.length) : '05:00';
   if (old && old.type !== 'countup') $('k-time').value = typedOf(old.length);
-  job.was = { name: $('k-name').value, title: $('k-title').value, text: $('k-text').value, time: $('k-time').value };
+  usual(old);
+  job.was = { click: $('k-click').checked, clock: $('k-clock').checked, name: $('k-name').value, title: $('k-title').value, text: $('k-text').value, time: $('k-time').value };
   fit();
   $('sheet').showModal();
   $('sheet').scrollTop = 0;
   document.body.classList.add('has-sheet');
   if (what.time) $('k-time').focus(); else document.activeElement.blur();
 }
+// The switches of this slide, or for a new one what is usual for its kind, the same as on the Mac
+function usual(old) {
+  $('k-click').checked = old ? !!old.click : job.kind === 'countup' || job.kind === 'altar-call';
+  $('k-clock').checked = old ? !!old.clock : true;
+}
+const isSmall = id => !data.slides.some(t => t.id === id);
 function fit() {
   const { kind, time, edit } = job, timed = kind === 'countdown' || kind === 'altar-call', t = find(time || edit);
   $('k-kinds').hidden = !!(time || edit);
@@ -781,6 +802,7 @@ function fit() {
   $('k-time-label').textContent = !time ? 'Length' : kind === 'countup' ? 'Time it shows' : 'Time left';
   $('k-name-line').hidden = !!time;
   $('k-title-line').hidden = !!time || kind === 'text';
+  $('k-switches').hidden = !!time || kind === 'text' || (!!edit && isSmall(edit));
   $('k-name').placeholder = kind === 'text' ? 'The first line of the message' : '';
   note(time ? `${t.name}: it goes on from this time${t.r ? '' : ' when you press ' + (t.p ? 'Resume' : 'Start')}.`
     : edit && t && (t.r || t.p) && timed ? 'This timer is on now. With a new length you choose if the time keeps going. To only add or take off time, use the Timer tab.' : '');
@@ -791,6 +813,7 @@ $('k-kinds').addEventListener('click', e => {
   if (!b) return;
   const before = job.kind;
   job.kind = b.dataset.kind;
+  if (job.kind !== before) usual(null);
   if (job.kind === 'altar-call') { if (!$('k-name').value) $('k-name').value = 'ALTAR CALL'; if (!$('k-title').value) $('k-title').value = 'ALTAR CALL'; }
   else if (before === 'altar-call') ['k-name', 'k-title'].forEach(id => { if ($(id).value === 'ALTAR CALL') $(id).value = ''; });
   fit();
@@ -841,6 +864,10 @@ $('sheet-form').addEventListener('submit', async e => {
       if (kind !== 'text' && v('k-title') !== was.title) body.title = v('k-title');
       if (kind === 'text' && v('k-text') !== was.text) body.text = v('k-text');
       if (timed && v('k-time') !== was.time) body.duration_seconds = seconds;
+      if (!$('k-switches').hidden) {
+        if ($('k-click').checked !== was.click) body.click_start = $('k-click').checked ? 1 : 0;
+        if ($('k-clock').checked !== was.clock) body.show_current_time = $('k-clock').checked ? 1 : 0;
+      }
       if (Object.keys(body).length === 1) return $('sheet').close();
       const on = find(edit);
       if (body.duration_seconds && on && (on.r || on.p)) {
@@ -848,7 +875,7 @@ $('sheet-form').addEventListener('submit', async e => {
         if (!choice || !$('sheet').open) return;
         if (choice === 'keep') body.keep = 1;
       }
-    } else body = { once, name, type: kind, service: view, title: kind === 'text' ? '' : v('k-title'), text: kind === 'text' ? v('k-text') : '', duration_seconds: timed ? seconds : 0 };
+    } else body = { once, name, type: kind, service: view, title: kind === 'text' ? '' : v('k-title'), text: kind === 'text' ? v('k-text') : '', duration_seconds: timed ? seconds : 0, ...(kind === 'text' ? {} : { click_start: $('k-click').checked ? 1 : 0, show_current_time: $('k-clock').checked ? 1 : 0 }) };
   }
   const before = time && find(time) ? timeOf(find(time)).text : '';
   const mine = ++asked, sent = performance.now();

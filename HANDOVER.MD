@@ -1,6 +1,6 @@
 # ProPre2.0: handover
 
-For anybody who works on this next, with Claude Code or without. Written for version 2.12.1 (31 December 2026).
+For anybody who works on this next, with Claude Code or without. Written for version 2.12.2 (31 December 2026).
 
 ## What it is
 

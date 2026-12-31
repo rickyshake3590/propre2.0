@@ -1767,6 +1767,9 @@ sub remote_save {
     return 'That slide is not on the Mac any more.' if defined $body->{id} && !$old;
     my %f = map { $_ => $body->{$_} } grep { defined $body->{$_} && !ref $body->{$_} } qw(name title text duration_seconds);
     return 'The name is too long.' if length($f{name} // '') > 60 || length($f{title} // '') > 60;
+    # The two switches. Messages and small timers do not have them, as in the right-click menu on the Mac.
+    my $switches = $old ? !is_static($old) && !host_of($old) : ($body->{type} // '') ne 'text';
+    for my $k ($switches ? qw(click_start show_current_time) : ()) { $f{$k} = $body->{$k} ? 1 : 0 if defined $body->{$k} && !ref $body->{$k}; }
     $f{duration_seconds} = clean_id($f{duration_seconds}) // 0 if exists $f{duration_seconds};
     return 'The most is 24 hours.' if ($f{duration_seconds} // 0) > 86400;
     $f{show_title} = clean_text($f{title}) ne '' ? 1 : 0 if exists $f{title};
@@ -1775,8 +1778,8 @@ sub remote_save {
         return undef if $token ne '' && grep { $_ eq $token } @saved_from_phone;
         my $type = in_list($body->{type}, qw(countdown countup altar-call text)) ? $body->{type} : 'countdown';
         my $service = find_service(clean_id($body->{service})) || $services[0];
-        %f = (%f, type => $type, position => 'middle-center', size => 'large', service_id => $service->{id},
-              show_current_time => ($type eq 'text' ? 0 : 1), title => $f{title} // '', show_title => $f{show_title} || 0,
+        %f = (show_current_time => ($type eq 'text' ? 0 : 1), %f, type => $type, position => 'middle-center', size => 'large', service_id => $service->{id},
+              title => $f{title} // '', show_title => $f{show_title} || 0,
               colour => { countup => 'red', 'altar-call' => 'yellow' }->{$type} || 'white');   # as in Create on the dashboard
         my ($status, undef, $reply) = route('POST', '/api/timers', $JSON->encode(\%f), 1);
         return $JSON->decode($reply)->{error} || 'That could not be saved.' if $status >= 400;
@@ -1831,6 +1834,13 @@ sub move_time {
     return undef;
 }
 
+# Will showing this slide also start its timer? The phone draws its mark from this too. The same as clickStarts in index.html.
+sub tap_starts {
+    my ($t, $r) = @_;
+    return 0 if !$t->{click_start} || $r->{r} || is_static($t) || host_of($t);
+    return $t->{type} ne 'countup' || (!$r->{p} && ($r->{e} || 0) == 0) ? 1 : 0;
+}
+
 sub remote_do {
     my ($action, $id, $body) = @_;
     my $t = $id =~ /\A\d{1,9}\z/ ? find_timer($id) : undef;
@@ -1850,9 +1860,9 @@ sub remote_do {
     if ($action eq 'show') {
         $s->{selected} = 0 + $t->{id};
         $s->{cleared} = 0;
-        if (!host_of($t) && !$r->{r} && $t->{click_start} && !is_static($t)) {
-            if ($t->{type} eq 'countup') { $start->() if !$r->{p} && $r->{e} == 0; }
-            else { $r->{e} = 0 unless $r->{p}; $start->(); }
+        if (tap_starts($t, $r)) {
+            $r->{e} = 0 unless $r->{p};   # a paused one goes on, anything else starts from the beginning
+            $start->();
         }
     }
     elsif (is_static($t)) { return 'This slide has no timer.'; }
@@ -1975,7 +1985,7 @@ sub remote_state {
         my $small = $depth < 8 ? small_of($t) : undef;
         my $run = $s->{run}{ $t->{id} } || {};
         my $then = then_of($t);
-        return { (map { $_ => $t->{$_} } qw(id name type colour text)), title => ($t->{show_title} ? $t->{title} : ''), then => ($then ? $then->{name} : ''), then_highlight => ($then ? $then->{highlight} || '' : ''), length => 0 + ($t->{duration_seconds} || 0), over => ($t->{count_over} ? 1 : 0), group => $t->{group_name} || '', service => 0 + $t->{service_id}, highlight => $t->{highlight} || '',
+        return { (map { $_ => $t->{$_} } qw(id name type colour text)), title => ($t->{show_title} ? $t->{title} : ''), then => ($then ? $then->{name} : ''), then_highlight => ($then ? $then->{highlight} || '' : ''), length => 0 + ($t->{duration_seconds} || 0), over => ($t->{count_over} ? 1 : 0), click => ($t->{click_start} ? 1 : 0), clock => ($t->{show_current_time} ? 1 : 0), starts => tap_starts($t, $run), group => $t->{group_name} || '', service => 0 + $t->{service_id}, highlight => $t->{highlight} || '',
                  only => ($only{ $t->{id} } ? 1 : 0),
                  e => 0 + ($run->{e} || 0), r => ($run->{r} ? 1 : 0), p => ($run->{p} ? 1 : 0), small => ($small ? __SUB__->($small, $depth + 1) : undef) };
     };
