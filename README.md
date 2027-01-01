@@ -20,6 +20,7 @@ Timers for the big screen, made for church services and conferences. Countdowns,
 | Show a slide | Click it. The orange outline is what the big screen shows. |
 | Start or pause | Press the round button in Timer Controls, or Space. |
 | Change the time | Drag the bar, or press Jump and type the time. |
+| Change a slide's length | Hold Command and click the slide twice, or right-click it, then Change length. |
 | Make a slide | Pick a template on the left, then press Create. |
 | Change a slide | Open Edit. A running timer keeps its time, unless you say otherwise. |
 | Make the screen black | Press Output on. Press it again to come back. Timers keep running. |
@@ -27,6 +28,7 @@ Timers for the big screen, made for church services and conferences. Countdowns,
 | Use your phone | Settings > Phone remote > Connect a phone. Scan the code on the same Wi-Fi. |
 | No second screen | Settings > Big screen > Mirror. Esc or the X to leave. |
 | Use two Macs | Connect them with a network cable, then Settings > Link to a Mac. |
+| Keep two Macs the same | Press Sync now after a change, or turn on Settings > Link to a Mac > Keep slides synced while linked, on both Macs. |
 | Undo | Command-Z |
 | Get old slides back | Settings > Slides & backups > Go back |
 | Take slides to another Mac | Settings > Slides & backups > Export slides |

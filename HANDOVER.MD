@@ -1,6 +1,6 @@
 # ProPre2.0: handover
 
-For anybody who works on this next, with Claude Code or without. Written for version 2.12.2 (31 December 2026).
+For anybody who works on this next, with Claude Code or without. Written for version 2.12.3 (1 January 2027).
 
 ## What it is
 
@@ -70,9 +70,9 @@ A click travels like this: dashboard (or phone) → `server.pl` → `output.html
 - Size and position are fixed on purpose: there are no settings for them.
 
 **Phone and Link**
-- The phone can show, control, add and change, but never delete. Undo there only takes back its own steps.
+- The phone can show, control, add and change, but never delete a slide. It can sync two linked Macs, which replaces the slides of one of them, after a backup. Undo there only takes back its own steps.
 - Never use the Mac's own `.local` name for phones: macOS renames Macs. `app/PhoneName.swift` gives out a name of our own (`propre-xxxx.local`). The QR code holds the number, because some Wi-Fi does not pass names on; `remote.html` goes over to the name when it works, and back when it stops.
-- Link is only over a cable. Linked Macs do not copy slides by themselves, unless that switch is on.
+- Link is only over a cable. Linked Macs do not copy slides by themselves, unless a switch is on: "Sync slides before linking", or "Keep slides synced while linked" (only when one Mac was changed, never when both were).
 
 ## Things that cost us time
 

@@ -1671,7 +1671,38 @@ sub remote_request {
         my $problem = remote_save($body, $phone->{id});
         return err(400, $problem) if defined $problem;
     }
+    if ($what eq 'sync') {
+        my $problem = remote_sync($text->('way'), $text->('news'), $phone->{name});
+        return err(400, $problem) if defined $problem;
+    }
     return remote_state($phone->{id});
+}
+
+# Sync from a phone: all slides one way, with the same rules and backup as Sync on the dashboard. "news" is what the phone
+# said about it when it was pressed: if that changed meanwhile, the person has to look again.
+sub remote_sync {
+    my ($way, $news, $name) = @_;
+    my $link = link_status();
+    return 'The other Mac is not connected.' unless $link->{connected};
+    return 'Both Macs have the same slides already.' unless $link->{differ};
+    return 'The slides are being sent already.' if $push;
+    return 'Choose which slides to keep.' unless in_list($way, qw(mine theirs));
+    return 'The slides were changed meanwhile. Press Unsynced again.' if $news ne $link->{news};
+    logit('INFO', "Phone \"$name\": sync, " . ($way eq 'mine' ? 'sends the slides of this Mac' : 'gets the slides of the other Mac')) if $LOGGING;
+    my ($status, undef, $reply) = link_action($way eq 'mine' ? 'send' : 'fetch', {});
+    return $status >= 400 ? $JSON->decode($reply)->{error} || 'That did not work.' : undef;
+}
+
+# For the phone: how the slides differ, and the services that a sync would take away. Undef when they are the same.
+sub sync_state {
+    my ($link) = @_;
+    return undef unless $link->{connected} && $link->{differ};
+    my %used = map { $_->{service_id} => 1 } @timers;
+    my $theirs = $link->{tabs} || [];
+    my $missing = sub { my ($list, $in) = @_; my %in = map { lc $_->{name} => 1 } @$in; return [ map { $_->{name} } grep { !$in{ lc $_->{name} } } @$list ]; };
+    return { news => $link->{news}, linked => ($link->{live} && $link->{other_live} ? 1 : 0),
+             lost_there => $missing->([ grep { $_->{n} } @$theirs ], \@services),
+             lost_here => ($link->{tabs} ? $missing->([ grep { $used{ $_->{id} } } @services ], $theirs) : []) };
 }
 
 sub is_static { my ($t) = @_; return $t->{type} eq 'blank' || $t->{type} eq 'text'; }
@@ -2004,7 +2035,7 @@ sub remote_state {
                  only => ($only{ $t->{id} } ? 1 : 0),
                  e => 0 + ($run->{e} || 0), r => ($run->{r} ? 1 : 0), p => ($run->{p} ? 1 : 0), small => ($small ? __SUB__->($small, $depth + 1) : undef) };
     };
-    return json_reply(200, { mac => local_hostname(), other => $link->{name}, standby => (standby() ? JSON::PP::true : JSON::PP::false), off => ($live{off} ? JSON::PP::true : JSON::PP::false), closed => ($closed ? JSON::PP::true : JSON::PP::false), host => $phone_host, at => $reached,
+    return json_reply(200, { mac => local_hostname(), other => $link->{name}, sync => sync_state($link), push => $link->{push}, standby => (standby() ? JSON::PP::true : JSON::PP::false), off => ($live{off} ? JSON::PP::true : JSON::PP::false), closed => ($closed ? JSON::PP::true : JSON::PP::false), host => $phone_host, at => $reached,
         shown => ($live{timer} ? $live{timer}{id} : undef), undo => ($step ? { n => 0 + $step->{n}, text => $step->{text} } : undef), services => out_services(), slides => [ map { $brief->($_, 0) } @slides ] });
 }
 
@@ -2061,7 +2092,7 @@ sub route {
     }
 
     # A phone proves itself with its own key, so these are open to the network
-    return remote_request($1, $rawbody) if $method eq 'POST' && $path =~ m{\A/api/remote/(pair|state|do|save)\z};
+    return remote_request($1, $rawbody) if $method eq 'POST' && $path =~ m{\A/api/remote/(pair|state|do|save|sync)\z};
 
     return forbid() unless $local;
 
@@ -2434,7 +2465,7 @@ sub process {
         @res = (500, 'application/json', '{"error":"Server error"}');
     }
     my $ms = 1000 * (mono() - $start);
-    respond($fh, @res, $path =~ m{\A/api/remote/(?:state|do|save)\z} ? phone_page(\@lines) : '');
+    respond($fh, @res, $path =~ m{\A/api/remote/(?:state|do|save|sync)\z} ? phone_page(\@lines) : '');
     $_->{n}++ for \%count, \%total;
     $count{ms} += $ms;
     @count{qw(slowest slow_what)} = ($ms, "$method $path") if $ms > $count{slowest};

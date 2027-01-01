@@ -36,6 +36,13 @@
   #undo svg { width: 17px; height: 17px; }
   #undo:disabled { opacity: 0.35; }
   #undo:not(:disabled):active { filter: brightness(1.3); }
+  /* The same yellow as Unsynced on the Mac */
+  #unsynced, #ask-sync { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; font-weight: 700; color: #1c1a08; background: #facc15; }
+  #unsynced { min-height: 44px; margin-bottom: 10px; font-size: 16px; border-radius: 10px; }
+  #unsynced svg { flex: none; width: 18px; height: 18px; }
+  #unsynced:disabled { opacity: 0.6; }
+  #unsynced:not(:disabled):active, #ask-sync:active { filter: brightness(1.12); }
+  #ask-sync { min-height: 56px; margin-bottom: 10px; font-size: 18px; border-radius: 10px; }
   .notice { margin-bottom: 10px; padding: 10px 12px; font-size: 15px; font-weight: 600; background: #b45309; }
   .notice.is-bad { background: #b91c1c; }
   .screen { position: relative; aspect-ratio: 16 / 9; max-height: 34vh; margin: 0 auto; background: #000; outline: 1px solid #50545d; overflow: hidden; }
@@ -69,9 +76,10 @@
   .group[class*="hl-"] { border: 2px solid var(--hl); padding: 9px; }
   #services .has-live { box-shadow: 0 0 0 3px var(--live); }
   #services .is-running::before { content: ''; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--green); }
-  #ask, #when { margin: auto; max-width: min(420px, calc(100vw - 32px)); padding: 20px; color: var(--text); background: #1f2125; border: 1px solid var(--line); border-radius: 14px; }
-  #ask::backdrop, #when::backdrop { background: rgba(0, 0, 0, 0.65); }
-  #ask p, #when p { margin-bottom: 18px; font-size: 17px; line-height: 1.45; }
+  #ask, #when, #sync { margin: auto; max-width: min(420px, calc(100vw - 32px)); padding: 20px; color: var(--text); background: #1f2125; border: 1px solid var(--line); border-radius: 14px; }
+  #ask::backdrop, #when::backdrop, #sync::backdrop { background: rgba(0, 0, 0, 0.65); }
+  #sync small { display: block; margin: -6px 0 18px; font-size: 14px; line-height: 1.45; color: var(--dim); }
+  #ask p, #when p, #sync p { margin-bottom: 18px; font-size: 17px; line-height: 1.45; }
 
   h2 { margin: 16px 0 8px; font-size: 15px; font-weight: 650; }
   .slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; align-items: start; }
@@ -247,6 +255,7 @@
 <main id="remote" hidden>
   <div class="top">
     <div class="bar"><b>ProPre2.0</b><i></i><span id="state" role="status">Connecting</span><button type="button" id="undo" disabled><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 3.5L3.5 7.5l4 4M4 7.5h7.5a5 5 0 0 1 0 10H8"/></svg>Undo</button></div>
+    <button type="button" id="unsynced" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4L3.5 9.2M3.5 4v5.2h5.2M4 13a8 8 0 0 0 14.3 4l2.2-2.2M20.5 20v-5.2h-5.2"/></svg><span>Unsynced</span></button>
     <div class="notice" id="notice" role="alert" hidden></div>
     <div class="screen"><iframe id="screen" title="The big screen" tabindex="-1"></iframe><p id="off" hidden>Output is off. The big screen is black.</p><p id="none" hidden>Tap a slide to show it</p><div id="hint" role="status" hidden></div></div>
     <div id="controls"></div>
@@ -275,7 +284,9 @@
 
 <dialog id="when" aria-labelledby="when-text"><p id="when-text"></p><div class="when-col"><button type="button" class="yes" value="keep" id="when-keep"></button><button type="button" value="again" id="when-again"></button><button type="button" value="" id="when-no">Cancel</button></div></dialog>
 
-<dialog id="ask"><p id="ask-text"></p><div class="ask-row"><button type="button" id="ask-no">Cancel</button><button type="button" class="yes" id="ask-yes">Show it</button></div></dialog>
+<dialog id="sync" aria-labelledby="sync-text"><p id="sync-text"></p><small id="sync-more"></small><div class="when-col"><button type="button" value="mine" id="sync-mine">Send this Mac's slides</button><button type="button" value="theirs" id="sync-theirs">Get the other Mac's slides</button><button type="button" value="">Cancel</button></div></dialog>
+
+<dialog id="ask"><p id="ask-text"></p><button type="button" id="ask-sync">Sync first</button><div class="ask-row"><button type="button" id="ask-no">Cancel</button><button type="button" class="yes" id="ask-yes">Show it</button></div></dialog>
 
 <script src="js/steady.js"></script>
 <script>
@@ -298,6 +309,8 @@ let messageTimer = 0;
 let drawn = '';
 let view = null;        // the service that is open on this phone
 let undoing = false;    // until the Mac answers, so two quick taps do not take back two things
+let knowsDiffer = false; // somebody chose to go on with slides that are not the same
+let syncing = '';       // what a sync from this phone is waiting for: 'mine', 'theirs' or nothing
 let asking = null;      // the slide that a warning is about
 
 // The Mac can be asked at two addresses: its name, which an icon on this phone can keep (app/PhoneName.swift), and its number on
@@ -376,12 +389,16 @@ function say(text, isGood) {
 // A tap that does not get through is never sent again later: by then it could be the wrong slide.
 async function tap(action, id, sure, more) {
   if (!data || lost > 2) return;
-  // Not on the linked Mac: it would stay on what it shows now, so that is asked first
+  // The slides are not the same on the linked Mac. One that it does not have: it would stay on what it shows now, so that is
+  // asked each time. Otherwise it is asked once, and "Show it" counts until both are the same again.
   const slide = data.slides.find(t => chain(t).some(x => x.id === id));
-  if (!sure && slide && slide.only && slide.id !== data.shown && (action === 'show' || (action === 'start' && data.shown == null))) {
+  const differs = !!data.sync && !!data.sync.linked && !knowsDiffer;
+  if (!sure && slide && (slide.only || differs) && slide.id !== data.shown && (action === 'show' || (action === 'start' && data.shown == null))) {
     asking = { action, id };
     const other = data.other || 'the other Mac';
-    $('ask-text').textContent = `"${slide.name}" is not on ${other}. It will only show on ${data.mac}, and ${other} stays on what it shows now.`;
+    $('ask-text').textContent = slide.only ? `"${slide.name}" is not on ${other}. It will only show on ${data.mac}, and ${other} stays on what it shows now.`
+      : `The slides are not the same on both Macs. ${other} could show an older "${slide.name}".`;
+    $('ask-sync').hidden = !data.sync;
     if (!$('ask').open) $('ask').showModal();
     return;
   }
@@ -438,6 +455,11 @@ function draw() {
   const off = lost > 2;
   document.body.classList.toggle('is-lost', off);
   document.body.classList.toggle('is-off-limits', off);
+  if (!data.sync) knowsDiffer = false;
+  $('unsynced').hidden = off || !(data.sync || syncing);
+  $('unsynced').disabled = !!syncing || data.push === 'sending';
+  const word = $('unsynced').disabled ? 'Syncing…' : 'Unsynced. Tap to sync';
+  if ($('unsynced').lastChild.textContent !== word) $('unsynced').lastChild.textContent = word;
   $('state').textContent = off ? 'Not connected' : 'Connected';
   $('undo').disabled = off || undoing || !data.undo;
   $('undo').setAttribute('aria-label', data.undo ? 'Undo: ' + data.undo.text : 'Undo');
@@ -907,7 +929,43 @@ $('sheet-form').addEventListener('submit', async e => {
 });
 
 $('ask-no').addEventListener('click', () => $('ask').close());
-$('ask-yes').addEventListener('click', () => { $('ask').close(); if (asking) tap(asking.action, asking.id, true); });
+// ---------- Sync, when the two Macs do not have the same slides ----------
+let syncNews = '';
+function openSync() {
+  if (!data || !data.sync || lost > 2 || syncing || $('sync').open) return;
+  const s = data.sync, other = data.other || 'the other Mac', gone = (list, where) => (list.length ? ` This removes ${list.map(n => `"${n}"`).join(', ')} from ${where}.` : '');
+  syncNews = s.news;
+  $('sync-text').textContent = s.news === 'mine' ? `This Mac has newer slides than ${other}.` : s.news === 'theirs' ? `${other} has newer slides than this Mac.` : `This Mac and ${other} both have changes. Which slides do you want to keep?`;
+  $('sync-more').textContent = `This Mac is ${data.mac}. The slides that are replaced are backed up first.`
+    + (s.lost_there.length ? ` Send:${gone(s.lost_there, other)}` : '') + (s.lost_here.length ? ` Get:${gone(s.lost_here, 'this Mac')}` : '');
+  $('sync-mine').className = s.news === 'mine' ? 'yes' : '';   // with changes on both, neither stands out
+  $('sync-theirs').className = s.news === 'theirs' ? 'yes' : '';
+  $('sync').showModal();
+  if (document.activeElement) document.activeElement.blur();
+}
+async function doSync(way) {
+  syncing = way;
+  draw();
+  let problem = '';
+  const mine = ++asked, sent = performance.now();
+  try {
+    const answer = await ask('sync', { key, way, news: syncNews });
+    if (mine === asked) take(answer, sent);
+    // The other Mac answers a moment later. The state that comes in all the time tells how it went.
+    for (let i = 0; i < 100 && data.sync && !(way === 'mine' && data.push !== 'sending' && data.push !== 'done'); i++) await new Promise(r => setTimeout(r, 100));
+    if (data.sync) problem = way === 'mine' && data.push && !/^(sending|done)$/.test(data.push) ? data.push : 'The slides are still not the same. Try again.';
+  } catch (e) {
+    if (e.status === 401) return toStart('This phone was removed', 'It can no longer control the Mac. To connect it again:');
+    problem = e.status ? e.message : 'The Mac did not answer. Try again.';
+  } finally { syncing = ''; }
+  draw();
+  if (problem) say(problem); else say('Both Macs have the same slides now.', true);
+}
+$('unsynced').addEventListener('click', openSync);
+$('sync').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; $('sync').close(); if (b.value) doSync(b.value); });
+$('ask-sync').addEventListener('click', () => { $('ask').close(); asking = null; openSync(); });   // afterwards the slide is tapped again: by then it could be the wrong one
+
+$('ask-yes').addEventListener('click', () => { $('ask').close(); if (data && data.sync) knowsDiffer = true; if (asking) tap(asking.action, asking.id, true); });
 window.addEventListener('hashchange', () => location.reload());
 setInterval(paint, 40);
 begin();

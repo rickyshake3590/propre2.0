@@ -55,7 +55,7 @@
     $('link-alert').hidden = !stopped || alertClosed;
     $('link-differ').hidden = !(link.connected && link.differ);
     $('link-counts').textContent = (link.news === 'mine' ? 'This Mac has changes that the other one does not have.' : link.news === 'theirs' ? `${name} has changes that this Mac does not have.` : 'Both Macs have slides of their own.')
-      + ' Nothing is copied until you press a button here, and then you choose the tabs.';
+      + (link.live && link.news === 'mine' && localStorage.getItem('propre_keep_synced') === '1' ? ' They are sent by themselves.' : ' Nothing is copied until you press a button here, and then you choose the tabs.');
     $('link-fetch').textContent = 'Get theirs…';
     $('link-send').textContent = 'Send mine…';
     const mineFirst = link.news === 'mine';   // with changes on both Macs, neither button stands out
@@ -66,6 +66,8 @@
     if (!link.on || link.live) fresh = false;
     now = link;
     if (fresh && link.connected && !modalResolve) { fresh = false; setTimeout(goLive, 0); }
+
+    watchChanges();
 
     const chip = $('link-chip');
     const canSync = link.connected && link.differ;
@@ -186,6 +188,54 @@
     if (!standby || reminded) return;
     reminded = true;
     Toast.show('Unlinked: this shows on this Mac only.', { button: 'Link', run: goLive, seconds: 8, byKey: false });
+  });
+
+  // ---------- Changed here while linked ----------
+  // Easy to forget: the other Mac only gets a change with Sync. So it is said right after the change, and once more with the
+  // next slide that is shown. With the switch on, it is sent by itself. Only when nothing was changed on the other Mac:
+  // then nothing can get lost. With changes on both, a person always chooses.
+  const KEEP = 'propre_keep_synced', keep = $('link-keep');
+  const showKeep = () => {
+    keep.checked = localStorage.getItem(KEEP) === '1';
+    $('link-keep-note').textContent = keep.checked ? 'A change on this Mac goes to the other one by itself. If both were changed, it waits for you.' : 'Off: after a change, it reminds you to sync.';
+  };
+  const mineIsNewer = () => !!now && now.connected && now.live && now.other_live && now.differ && now.news === 'mine' && now.push !== 'sending';
+  let told = false, toldAgain = false, failed = false, sending = false, waiting = 0;
+  function watchChanges() {
+    if (!now.differ) told = toldAgain = failed = false;
+    if (!mineIsNewer() || sending || failed || (told && !keep.checked)) { clearTimeout(waiting); waiting = 0; return; }
+    if (!waiting) waiting = setTimeout(changed, 1500);   // a few quick changes are one
+  }
+  function changed() {
+    waiting = 0;
+    if (!mineIsNewer() || sending || failed) return;
+    // Not over a question, and not over a message that still has an Undo button
+    if (modalResolve || document.querySelector('dialog[open]') || document.querySelector('#toast:not([hidden]) button')) { waiting = setTimeout(changed, 1000); return; }
+    if (keep.checked) return syncNow(true);
+    if (told) return;
+    told = true;
+    remind(`${now.name || 'The other Mac'} does not have your change yet.`);
+  }
+  const remind = text => Toast.show(text, { button: 'Sync now', run: () => syncNow(false), seconds: 12, byKey: false });
+  async function syncNow(quiet) {
+    const name = now.name || 'the other Mac';
+    if (sending) return;
+    if (!mineIsNewer()) { if (now.connected && now.differ) $('link-chip').click(); return; }   // changed there meanwhile: the usual question
+    sending = true;
+    const there = await act('send', {}) && await arrived();
+    sending = false;
+    if (there) { if (!quiet) Toast.show(`Synced with ${name}.`, { seconds: 3 }); } else {
+      failed = true;   // not again and again. The next time both are the same, it starts over
+      Toast.show(`Not synced: ${$('link-note').textContent || 'the other Mac did not answer.'} Press Unsynced to try again.`, { seconds: 8 });
+    }
+    if (there) watchChanges();   // something that was changed while it was sent
+  }
+  keep.addEventListener('change', () => { localStorage.setItem(KEEP, keep.checked ? '1' : '0'); failed = false; showKeep(); if (now) watchChanges(); });
+  showKeep();
+  window.addEventListener('propre-shown', () => {
+    if (!told || toldAgain || keep.checked || !mineIsNewer() || document.querySelector('#toast:not([hidden]) button')) return;
+    toldAgain = true;
+    remind(`${now.name || 'The other Mac'} still has the old slides.`);
   });
 
   async function act(action, payload) {

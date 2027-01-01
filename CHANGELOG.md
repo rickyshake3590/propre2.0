@@ -2,6 +2,15 @@
 
 One part for each version, the newest first. The part of a version is also shown in the app (Settings > Updates & help) and is the text of its release on GitHub (`make_update.command` takes it from here).
 
+## 2.12.3 (1 January 2027)
+
+### New in this version
+- **Change a length quickly.** Hold Command and click a slide twice: type the new length and press Enter. The slide is not put on the big screen. If its timer is on, ProPre2.0 asks: keep going, or start again?
+- **In the right-click menu too.** Right-click a countdown, then Change length. The length it has now is beside it.
+- **No more forgotten syncs.** Change a slide while two Macs are linked, and ProPre2.0 says that the other Mac does not have it yet, with a Sync now button.
+- **Or let it sync by itself.** Turn on Settings > Link to a Mac > Keep slides synced while linked, on both Macs. If both Macs were changed, it still waits for you to choose.
+- **Sync from the phone.** When the slides are not the same, the phone asks before it shows a slide, and a yellow button syncs both Macs.
+
 ## 2.12.2 (31 December 2026)
 
 ### New on the phone
